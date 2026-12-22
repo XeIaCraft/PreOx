@@ -211,6 +211,7 @@ export function EntryView({ stage }: { stage: CarnetStage }) {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <section className="space-y-4">
         <SectionTitle>Nouveau cas</SectionTitle>
+        <p className="text-xs text-foreground-subtle">Plusieurs patients d&apos;un coup : dans MODOP, cochez-les (ou « 📋 Salle ») avec EasyPM, puis Ctrl+V ici — les cas sont enregistrés tout seuls avec le sénior choisi.</p>
         <div className="rounded-[var(--radius-lg)] border border-border bg-surface p-4 sm:p-5">
           <CaseForm
             key={stage.id}

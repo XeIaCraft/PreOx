@@ -58,6 +58,19 @@ export interface PastedConsultation {
   exams: string[];
   /** The text for parseQuickEntry: the sections under the headings it knows. */
   normalized: string;
+  /** Senior of the room that day (EasyPM: MODOP and the planning) — the carnet's supervisor. */
+  supervisor?: string;
+  /** Operating room (EasyPM). */
+  room?: string;
+  /** Copied from MODOP by EasyPM: its fields (intervention, date, stay) come from the theatre schedule and win. */
+  fromEasypm?: boolean;
+}
+
+/** First line of a copy made by EasyPM in MODOP (« EasyPM · MODOP · Salle K2 · 23/12/2026 »). */
+export const EASYPM_HEADER = /^\s*EasyPM\s+·/;
+/** A text copied from MODOP by EasyPM (one or several patients). */
+export function isEasypmText(text: string): boolean {
+  return text.split(/\r?\n/).some((l) => EASYPM_HEADER.test(l));
 }
 
 /** Accents off, lower case, same length as the input (indexes stay valid). */
@@ -112,6 +125,7 @@ const FURNITURE = [
   /^\s*note du \d/i,
   /^\s*(anesth[ée]sie\s*-\s*)?avis anesth/i,
   /^\s*consultation d'anesth[ée]sie\s*$/i,
+  EASYPM_HEADER,
 ];
 
 type Section = "history" | "surgical" | "anaesthetic" | "allergy" | "treatment" | "habits" | "fasting" | "hemstop" | "airway" | "ignore" | "exams" | "keep";
@@ -156,6 +170,9 @@ const FIELDS: [key: string, re: RegExp][] = [
   ["initials", /\binitiales\b/g],
   ["name", /^nom( et prenom| complet| du patient)?\b/g],
   ["sex", /\bsexe\b/g],
+  // EasyPM (MODOP): the room's senior and the room.
+  ["supervisor", /^(senior|superviseur|maitre de stage)\b/g],
+  ["room", /^salle\b/g],
 ];
 
 /** The fields of a line, and where the first label starts. */
@@ -285,10 +302,21 @@ export function parseConsultation(text: string): PastedConsultation {
   let section: Section | null = null;
   let header = true;
   const patientName = new Set<string>();
+  // EasyPM's block (from its first line to the first empty line): the theatre schedule's values, kept over the note's.
+  let easypm = false;
+  const locked = new Set<string>();
 
   for (const raw of lines) {
     const line = raw.trim();
-    if (!line) continue;
+    if (EASYPM_HEADER.test(line)) {
+      easypm = true;
+      out.fromEasypm = true;
+      continue;
+    }
+    if (!line) {
+      easypm = false;
+      continue;
+    }
     // Another consultation added to this patient (« Compléter… »): its lines start under no heading.
     if (SEPARATOR.test(line)) {
       section = null;
@@ -340,7 +368,11 @@ export function parseConsultation(text: string): PastedConsultation {
     const plainly = fields.size >= 2 || (first === 0 && /^[A-Za-zÀ-ÿ' ]{2,40}\s*[:：]/.test(line));
     if (fields.size > 0 && (section === null || section === "fasting" || plainly)) {
       header = false;
+      if (easypm) fields.forEach((_, k) => locked.add(k));
+      else for (const k of locked) fields.delete(k);
       const v = (k: string) => fields.get(k);
+      if (v("supervisor")) out.supervisor = v("supervisor")!.replace(/^(dr\.?|docteur)\s+/i, "").trim();
+      if (v("room")) out.room = v("room")!.trim();
       if (v("surgery")) out.surgery = v("surgery")!;
       if (v("indication")) out.indication = v("indication")!;
       if (v("surgeon")) out.surgeon = v("surgeon")!.split(/\s{2,}/)[0];
