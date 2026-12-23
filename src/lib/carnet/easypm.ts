@@ -1,8 +1,9 @@
-// Several patients of a day copied from MODOP by EasyPM (« 📋 » in the
+// Several patients of a day copied from MODOP by EasyPM (« Copier » in the
 // theatre schedule), pasted in the carnet: each becomes a case done that
-// day — no draft to confirm. Everything is filled in from what EasyPM
-// copied and what the carnet already knows: the stage of that day, the
-// room's senior as supervisor (the one chosen in EasyPM), the operation
+// day — no draft to confirm. The senior is asked once at import (one for
+// all, with exceptions: easypmPreview proposes it), the rest is filled in
+// from what EasyPM copied and what the carnet already knows: the stage of
+// that day, the senior as supervisor, the operation
 // and its category (Préop's catalogue, else the cases already logged), the
 // technique when the consultation says, under 4 from the age, the usual
 // degree of participation. A case already in the carnet is not added
@@ -76,17 +77,66 @@ function techniqueOf(c: PastedConsultation, fromCatalog: { general_anesthesia?: 
   };
 }
 
+/** One patient of the copy, as shown before recording (the senior to confirm). */
+export interface EasypmPatient {
+  /** Position in the copy (the key of the senior chosen for it). */
+  index: number;
+  initials: string;
+  /** ISO day of the case, or null. */
+  date: string | null;
+  surgery: string;
+  room: string;
+  /** Senior named in the copy (planning of the room in EasyPM), if any. */
+  supervisorHint: string;
+  /** That senior among the carnet's supervisors. */
+  hintedId: string | null;
+  /** Why it will not be recorded, if so. */
+  skip: string | null;
+}
+
+/**
+ * What a copy holds, before recording: its patients, and the senior to propose for all — the one the copy names when
+ * all name the same, else the most named, else the last one used on that stage (the carnet keeps no « senior of the
+ * day »). The patients whose copy names another senior come with it (an exception, already set).
+ */
+export function easypmPreview(
+  text: string,
+  data: Pick<CarnetData, "stages" | "cases" | "supervisors">
+): { patients: EasypmPatient[]; suggestedTutor: string | null } {
+  const patients = parsePastedConsultations(text).map((c, index): EasypmPatient => {
+    const initials = (c.initials || "").toUpperCase();
+    const date = isoOf(c.plannedDate);
+    const found = date ? stageForDate(data.stages, date) : null;
+    const stage = found && date && found.start_date <= date ? found : null;
+    const skip = !initials ? "patient sans nom" : !date ? "date de l'intervention inconnue" : !stage ? "aucun stage ce jour-là" : null;
+    const hint = (c.supervisor || "").trim();
+    return { index, initials: initials || "?", date, surgery: c.surgery.trim(), room: (c.room || "").trim(), supervisorHint: hint, hintedId: hint ? supervisorFromHint(data.supervisors, hint) : null, skip };
+  });
+  const counts = new Map<string, number>();
+  for (const p of patients) if (p.hintedId && !p.skip) counts.set(p.hintedId, (counts.get(p.hintedId) ?? 0) + 1);
+  const mostNamed = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  const first = patients.find((p) => !p.skip && p.date);
+  const stage = first?.date ? stageForDate(data.stages, first.date) : null;
+  const lastUsed = stage
+    ? [...data.cases].filter((c) => c.stage_id === stage.id && c.tutor_id && !c.planned).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]?.tutor_id ?? null
+    : null;
+  const sameDay = stage && first?.date ? defaultTutorId(data.cases, stage.id, first.date) : null;
+  return { patients, suggestedTutor: mostNamed ?? sameDay ?? lastUsed };
+}
+
 export function casesFromEasypm(
   text: string,
   data: Pick<CarnetData, "stages" | "cases" | "supervisors">,
   catalog: SurgeryItem[],
   plannedCases: CarnetCase[] = [],
-  now: () => string = () => new Date().toISOString()
+  now: () => string = () => new Date().toISOString(),
+  /** Senior chosen at import for each patient (by its position in the copy): it wins over the one the copy names. */
+  tutors?: (string | null)[]
 ): EasypmImport {
   const out: EasypmImport = { mutations: [], added: [], confirmed: [], skipped: [], unknownSupervisors: [] };
   // The cases as they will be once this paste is applied (two identical patients in one paste: one case).
   const known = [...data.cases];
-  for (const c of parsePastedConsultations(text)) {
+  for (const [index, c] of parsePastedConsultations(text).entries()) {
     const initials = (c.initials || "").toUpperCase();
     const date = isoOf(c.plannedDate);
     if (!initials) {
@@ -104,14 +154,15 @@ export function casesFromEasypm(
       out.skipped.push({ initials, reason: "aucun stage ce jour-là" });
       continue;
     }
-    const hinted = c.supervisor ? supervisorFromHint(data.supervisors, c.supervisor) : null;
-    if (c.supervisor && !hinted && !out.unknownSupervisors.includes(c.supervisor)) out.unknownSupervisors.push(c.supervisor);
-    const tutorId = hinted ?? (c.supervisor ? null : defaultTutorId(known, stage.id, date));
+    const chosen = tutors && index < tutors.length;
+    const hinted = !chosen && c.supervisor ? supervisorFromHint(data.supervisors, c.supervisor) : null;
+    if (!chosen && c.supervisor && !hinted && !out.unknownSupervisors.includes(c.supervisor)) out.unknownSupervisors.push(c.supervisor);
+    const tutorId = chosen ? (tutors[index] ?? null) : (hinted ?? (c.supervisor ? null : defaultTutorId(known, stage.id, date)));
 
     // Prepared in Préop for this patient that day: confirmed, not doubled.
     const planned = plannedCases.find((p) => p.case_date === date && p.patient_initials.toUpperCase() === initials && !out.confirmed.some((x) => x.id === p.id));
     if (planned) {
-      const patch: Partial<CarnetCase> = { planned: false, ...(planned.tutor_id ? {} : { tutor_id: tutorId }) };
+      const patch: Partial<CarnetCase> = { planned: false, ...(planned.tutor_id && !chosen ? {} : { tutor_id: tutorId ?? planned.tutor_id }) };
       out.mutations.push(patchRow("cases", planned.id, patch));
       out.confirmed.push({ id: planned.id, before: { planned: true, tutor_id: planned.tutor_id } });
       continue;

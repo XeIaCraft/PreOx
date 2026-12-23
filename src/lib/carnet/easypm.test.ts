@@ -3,7 +3,7 @@ import { SURGERY_CATALOG } from "@/lib/preop/surgeries";
 import type { SurgeryItem } from "@/lib/preop/catalog";
 import { parseConsultation, parsePastedConsultations } from "@/lib/preop/case-sheet/parse";
 import { applyMutations } from "./logic";
-import { casesFromEasypm, isEasypmText, isoOf } from "./easypm";
+import { casesFromEasypm, easypmPreview, isEasypmText, isoOf } from "./easypm";
 import { emptyCarnetData, type CarnetCase, type CarnetStage, type CarnetSupervisor } from "./types";
 
 // What EasyPM copies from MODOP (« 📋 Salle »): invented patients, one block each.
@@ -103,6 +103,35 @@ describe("copie EasyPM (MODOP) : carnet de stage", () => {
     const unknown = casesFromEasypm(COPY.replace(/Sénior : Hecquet/g, "Sénior : Zorro"), data, catalog, [], now);
     expect(unknown.unknownSupervisors).toEqual(["Zorro"]);
     expect(unknown.added.every((c) => c.tutor_id === null)).toBe(true);
+  });
+
+  it("sénior demandé à l'import : proposé pour tous, exceptions patient par patient", () => {
+    const other: CarnetSupervisor = { ...hecquet, id: "sup-l", last_name: "Lambert", first_name: "Luc" };
+    const d2 = { ...data, supervisors: [hecquet, other] };
+    // La copie nomme Hecquet : proposé pour tous
+    const preview = easypmPreview(COPY, d2);
+    expect(preview.suggestedTutor).toBe("sup-h");
+    expect(preview.patients.map((p) => [p.index, p.initials, p.date, p.room, p.hintedId, p.skip])).toEqual([
+      [0, "FJ", "2026-12-23", "K2", "sup-h", null],
+      [1, "EP", "2026-12-23", "K2", "sup-h", null],
+    ]);
+    // Sans sénior dans la copie (autre jour que celui du Sheet) : le dernier utilisé sur ce stage
+    const sansSenior = COPY.replace(/Sénior : Hecquet\n/g, "");
+    const past = { ...d2, cases: [{ id: "old", stage_id: "s1", case_date: "2026-12-20", tutor_id: "sup-l", planned: false, created_at: "2026-12-20T10:00:00Z" } as CarnetCase] };
+    expect(easypmPreview(sansSenior, past).suggestedTutor).toBe("sup-l");
+    expect(easypmPreview(sansSenior, d2).suggestedTutor).toBe(null);
+    // Choix fait à l'import : Lambert pour tous sauf l'amygdalectomie (Hecquet) ; il prime sur la copie
+    const r = casesFromEasypm(COPY, d2, catalog, [], now, ["sup-l", "sup-h"]);
+    expect(r.added.map((c) => c.tutor_id)).toEqual(["sup-l", "sup-h"]);
+    expect(r.unknownSupervisors).toEqual([]);
+    // Sénior inconnu dans la copie, choisi à l'import : rien à signaler
+    const chosen = casesFromEasypm(COPY.replace(/Sénior : Hecquet/g, "Sénior : Zorro"), d2, catalog, [], now, ["sup-l", "sup-l"]);
+    expect(chosen.unknownSupervisors).toEqual([]);
+    expect(chosen.added.every((c) => c.tutor_id === "sup-l")).toBe(true);
+    // Préparé dans Préop avec un autre tuteur : le choix de l'import le remplace
+    const planned = { ...r.added[0], id: "prep", planned: true, tutor_id: "sup-h" } as CarnetCase;
+    const confirmed = casesFromEasypm(COPY, d2, catalog, [planned], now, ["sup-l", "sup-l"]);
+    expect(confirmed.mutations[0]).toMatchObject({ rowId: "prep", patch: { planned: false, tutor_id: "sup-l" } });
   });
 
   it("hors stage ou sans date : écarté avec la raison", () => {
