@@ -30,6 +30,8 @@ export interface EasypmImport {
   skipped: { initials: string; reason: string }[];
   /** Seniors named by EasyPM that match no supervisor of the carnet (left to choose). */
   unknownSupervisors: string[];
+  /** Cases recorded whose anaesthesia record and post-op instructions differ: both kept, to check in the carnet. */
+  toCheck: { initials: string; mismatch: string }[];
 }
 
 const fold = (t: string) =>
@@ -147,6 +149,78 @@ function techniqueFromRecord(c: PastedConsultation): Technique | null {
   };
 }
 
+/** The day's post-op instructions (EasyPM's types: « AG », « Rachianesthésie », « Sédation »…) as the carnet counts them. */
+function techniqueFromPostOp(types: string[]): Technique | null {
+  const t = types.map(fold);
+  if (!t.length) return null;
+  const regional: string[] = [];
+  if (t.includes("rachi-peri combinee")) regional.push("rachianesthesie", "peridurale");
+  if (t.includes("rachianesthesie")) regional.push("rachianesthesie");
+  if (t.includes("peridurale")) regional.push("peridurale");
+  if (t.includes("caudale")) regional.push("caudale");
+  if (t.includes("alriv")) regional.push("alriv");
+  if (t.includes("alr")) regional.push("autre_alr");
+  const procedures = [...(t.includes("sedation") ? ["sedation"] : []), ...(t.includes("rachi-peri combinee") ? ["rachi_peri_combinee"] : [])];
+  return { general_anesthesia: t.includes("ag"), regional_types: [...new Set(regional)], technical_acts: [], other_labels: {}, details: procedures.length ? { procedures } : {} };
+}
+
+const NEURAXIAL = ["rachianesthesie", "peridurale", "caudale"];
+const KIND_LABELS: Record<string, string> = { rachianesthesie: "rachianesthésie", peridurale: "péridurale", caudale: "caudale" };
+/**
+ * The main technique a source says, to compare them: AG and the neuraxial ones; a peripheral block only when it is the
+ * technique (not the analgesia of an AG or a rachi); sedation only when nothing else was done.
+ */
+function mainKinds(t: Technique): string[] {
+  const k: string[] = [];
+  if (t.general_anesthesia) k.push("AG");
+  t.regional_types.filter((r) => NEURAXIAL.includes(r)).forEach((r) => k.push(KIND_LABELS[r]));
+  if (!k.length && t.regional_types.length) k.push("ALR");
+  if (!k.length && t.details.procedures?.includes("sedation")) k.push("sédation");
+  return [...new Set(k)].sort();
+}
+
+/** Both sources together: what either says was done (a block the record names wins over an unnamed « ALR »). */
+function unionOf(record: Technique, postOp: Technique): Technique {
+  const regional = [...record.regional_types];
+  for (const r of postOp.regional_types) {
+    if (r === "autre_alr" && regional.some((x) => !NEURAXIAL.includes(x))) continue;
+    if (!regional.includes(r)) regional.push(r);
+  }
+  const procedures = [...new Set([...(record.details.procedures ?? []), ...(postOp.details.procedures ?? [])])];
+  return { ...record, general_anesthesia: record.general_anesthesia || postOp.general_anesthesia, regional_types: regional, details: procedures.length ? { procedures } : {} };
+}
+
+/** How sure the carnet is of what was done. */
+export type DoneVerdict = "confirmé" | "à vérifier" | "protocole" | "consignes post-op";
+export interface DoneCheck {
+  technique: Technique;
+  verdict: DoneVerdict;
+  /** « protocole : AG · consignes post-op : rachianesthésie » when the two sources differ. */
+  mismatch: string;
+}
+
+/**
+ * Double check of what was done: the day's anaesthesia record (technique, acts) against the day's post-op instructions
+ * (type of anaesthesia). Same main technique: confirmed; different: both kept, to check; one alone: that one.
+ */
+export function whatWasDone(c: PastedConsultation): DoneCheck | null {
+  const record = techniqueFromRecord(c);
+  const postOp = techniqueFromPostOp(c.postOp ?? []);
+  const fromRecord = record ? mainKinds(record) : [];
+  const fromPostOp = postOp ? mainKinds(postOp) : [];
+  if (record && postOp && fromRecord.length && fromPostOp.length) {
+    const same = fromRecord.join("+") === fromPostOp.join("+");
+    return {
+      technique: unionOf(record, postOp),
+      verdict: same ? "confirmé" : "à vérifier",
+      mismatch: same ? "" : `protocole : ${fromRecord.join(" + ")} · consignes post-op : ${fromPostOp.join(" + ")}`,
+    };
+  }
+  if (record && (fromRecord.length || !postOp)) return { technique: postOp ? unionOf(record, postOp) : record, verdict: "protocole", mismatch: "" };
+  if (postOp) return { technique: record ? unionOf(record, postOp) : postOp, verdict: "consignes post-op", mismatch: "" };
+  return null;
+}
+
 /** What the consultation says of the technique, as the carnet counts it (general anaesthesia when it says nothing). */
 function techniqueOf(c: PastedConsultation, fromCatalog: { general_anesthesia?: boolean }): Pick<CarnetCase, "general_anesthesia" | "regional_types" | "technical_acts"> {
   const a = fold(c.anaesthesia ?? "");
@@ -181,6 +255,10 @@ export interface EasypmPatient {
   skip: string | null;
   /** What the day's anaesthesia record says was done (« AG · Intubation nasotrachéale · VVP »), when EasyPM read it. */
   done: string;
+  /** Double check with the post-op instructions (null: neither was read). */
+  verdict: DoneVerdict | null;
+  /** The two sources when they differ. */
+  mismatch: string;
 }
 
 /**
@@ -200,8 +278,22 @@ export function easypmPreview(
     const skip = !initials ? "patient sans nom" : !date ? "date de l'intervention inconnue" : !stage ? "aucun stage ce jour-là" : null;
     const hint = (c.supervisor || "").trim();
     const technique = c.protocol ? c.protocol.replace(/^.*\((AG|ALR)\).*$/i, "$1").replace(/\s+int$/i, "") : "";
-    const done = [technique, ...(c.acts ?? []).filter((a) => !/^(VVP|Induction IV|Extubation en salle|Cormack I{1,2})$/.test(a) && fold(a) !== fold(technique))].filter(Boolean).join(" · ");
-    return { index, initials: initials || "?", date, surgery: c.surgery.trim(), room: (c.room || "").trim(), supervisorHint: hint, hintedId: hint ? supervisorFromHint(data.supervisors, hint) : null, skip, done };
+    const fromRecord = [technique, ...(c.acts ?? []).filter((a) => !/^(VVP|Induction IV|Extubation en salle|Cormack I{1,2})$/.test(a) && fold(a) !== fold(technique))].filter(Boolean);
+    const done = (fromRecord.length ? fromRecord : (c.postOp ?? [])).join(" · ");
+    const check = whatWasDone(c);
+    return {
+      index,
+      initials: initials || "?",
+      date,
+      surgery: c.surgery.trim(),
+      room: (c.room || "").trim(),
+      supervisorHint: hint,
+      hintedId: hint ? supervisorFromHint(data.supervisors, hint) : null,
+      skip,
+      done,
+      verdict: check?.verdict ?? null,
+      mismatch: check?.mismatch ?? "",
+    };
   });
   const counts = new Map<string, number>();
   for (const p of patients) if (p.hintedId && !p.skip) counts.set(p.hintedId, (counts.get(p.hintedId) ?? 0) + 1);
@@ -224,7 +316,7 @@ export function casesFromEasypm(
   /** Senior chosen at import for each patient (by its position in the copy): it wins over the one the copy names. */
   tutors?: (string | null)[]
 ): EasypmImport {
-  const out: EasypmImport = { mutations: [], added: [], confirmed: [], skipped: [], unknownSupervisors: [] };
+  const out: EasypmImport = { mutations: [], added: [], confirmed: [], skipped: [], unknownSupervisors: [], toCheck: [] };
   // The cases as they will be once this paste is applied (two identical patients in one paste: one case).
   const known = [...data.cases];
   for (const [index, c] of parsePastedConsultations(text).entries()) {
@@ -252,8 +344,10 @@ export function casesFromEasypm(
 
     // Prepared in Préop for this patient that day: confirmed, not doubled.
     const planned = plannedCases.find((p) => p.case_date === date && p.patient_initials.toUpperCase() === initials && !out.confirmed.some((x) => x.id === p.id));
-    // What the day's anaesthesia record says was done wins over what was planned or asked for.
-    const record = techniqueFromRecord(c);
+    // What the day's anaesthesia record and post-op instructions say was done wins over what was planned or asked for.
+    const check = whatWasDone(c);
+    const record = check?.technique ?? null;
+    if (check?.verdict === "à vérifier") out.toCheck.push({ initials, mismatch: check.mismatch });
     if (planned) {
       const patch: Partial<CarnetCase> = {
         planned: false,
