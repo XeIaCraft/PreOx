@@ -171,7 +171,7 @@ export const SURGERY_CATALOG: CatalogSurgery[] = [
   s("Sinus pilonidal", "A", "minor", "low", "low", false, "peripheral", "Décubitus ventral", ["kyste pilonidal"]),
   // Vasculaire
   s("Chirurgie des varices", "A", "intermediate", "low", "low", false, "peripheral", "Décubitus dorsal", ["stripping", "crossectomie", "phlébectomie"]),
-  s("Angioplastie périphérique", "A", "intermediate", "intermediate", "low", false, "peripheral", "Décubitus dorsal", ["angioplastie", "stent périphérique"]),
+  s("Angioplastie périphérique", "A", "intermediate", "intermediate", "low", false, "peripheral", "Décubitus dorsal", ["angioplastie", "stent périphérique", "PTA", "angioplastie transluminale"]),
   // Urologie
   s("Néphrolithotomie percutanée", "J2", "intermediate", "low", "high", false, "peripheral", "Décubitus ventral ou dorsal", ["NLPC", "calcul du rein", "calcul rénal", "calcul coralliforme"]),
   s("Énucléation de prostate au laser", "J2", "major", "low", "high", false, "peripheral", "Lithotomie", ["HoLEP", "vaporisation laser"]),

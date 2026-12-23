@@ -379,6 +379,8 @@ export const MEDICATIONS: Medication[] = [
   { atc: "R03BA02", name: "Budésonide inhalé", brands: ["Pulmicort"] },
   { atc: "R03BA05", name: "Fluticasone inhalée", brands: ["Flixotide"] },
   { atc: "R03BB01", name: "Ipratropium", brands: ["Atrovent"] },
+  { atc: "R03AL01", name: "Fénotérol + ipratropium", brands: ["Duovent"], components: ["R03AC04", "R03BB01"] },
+  { atc: "R03AC04", name: "Fénotérol", brands: ["Berotec"] },
   { atc: "R03AK10", name: "Fluticasone furoate + vilantérol", brands: ["Relvar"] },
   { atc: "R03AL03", name: "Uméclidinium + vilantérol", brands: ["Anoro"] },
   { atc: "R03AL06", name: "Tiotropium + olodatérol", brands: ["Spiolto"] },
@@ -420,7 +422,7 @@ export const MEDICATIONS: Medication[] = [
   { atc: "S01ED01", name: "Timolol (collyre)", brands: ["Timoptol"] },
   { atc: "S01EC01", name: "Acétazolamide", brands: ["Diamox"] },
   { atc: "N06DX02", name: "Ginkgo biloba", brands: ["Tanakan", "ginkgo"] },
-  { atc: "A11CC05", name: "Colécalciférol (vitamine D)", brands: ["D-Cure", "Vitamine D"] },
+  { atc: "A11CC05", name: "Colécalciférol (vitamine D)", brands: ["D-Cure", "Vitamine D", "Vista-D3", "Vista D3", "D3"] },
   // --- Added (2) --------------------------------------------------------------------
   { atc: "C02AC05", name: "Moxonidine", brands: ["Moxon"] },
   { atc: "C02CA06", name: "Urapidil", brands: ["Ebrantil"] },

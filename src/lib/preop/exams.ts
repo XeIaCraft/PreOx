@@ -16,6 +16,7 @@ import type { ConsultationState } from "./dossier";
 import type { PatientTreatment } from "./rules/types";
 import { treatmentMatches } from "./medications";
 import { fold } from "./catalog";
+import type { SurgeryGrade } from "./surgeries";
 
 export type ExamCode =
   | "fbc"
@@ -255,17 +256,122 @@ export const SURGERY_EXAM_PROFILES: Record<SurgeryExamProfile, { label: string; 
   },
 };
 
+export interface ExamReason {
+  text: string;
+  source: ExamSource;
+  /** Strength of the recommendation in its source (KCE: « Élevé » = forte, « Faible » = faible). */
+  grade?: "forte" | "faible";
+  /** What this reason alone asks for. */
+  strength?: ExamStrength;
+  /** Screening of a population (ESC: risk factors, poor functional capacity) rather than a clinical indication. */
+  routine?: boolean;
+}
+
 export interface ExamRecommendation {
   code: ExamCode;
   label: string;
   strength: ExamStrength;
-  reasons: { text: string; source: ExamSource }[];
+  reasons: ExamReason[];
+}
+
+/** The KCE grid applied to the patient: the cell (surgery grade × ASA class) and what fills it. */
+export interface KceSummary {
+  /** Adult, planned, non-cardiothoracic surgery: the grid applies. */
+  scope: boolean;
+  grade?: SurgeryGrade;
+  asa?: number;
+  /** Risk factors of the revised cardiac risk index, as the KCE defines them. */
+  riskFactors: string[];
+  age65: boolean;
+  /** Surgery grade unknown: the grid for each grade, to pick from. */
+  byGrade?: Partial<Record<SurgeryGrade, KceItem[]>>;
 }
 
 export interface ExamResult {
   recommendations: ExamRecommendation[];
   /** What must be filled for the suggestion to be complete. */
   missing: string[];
+  kce?: KceSummary;
+  /** Tests the KCE does not recommend routinely (only on a clinical indication). */
+  notRoutine?: string[];
+}
+
+// ---------------------------------------------------------------------------
+// KCE Report 280 (2016): the grid of the poster « Examens préopératoires à effectuer en routine avant une chirurgie
+// (non cardio-thoracique) planifiée » and the recommendations of the synthesis (280Bs), with their strength
+// (« Proposez » = recommended, « Envisagez » = to consider; niveau de recommandation Élevé = forte, Faible = faible).
+// ---------------------------------------------------------------------------
+
+/** Tests of the KCE report: for these, the grid decides how strongly a routine test is asked. */
+export const KCE_COVERED: ExamCode[] = ["ecg", "fbc", "renal", "haemostasis", "urine", "stress", "echo", "lung", "pft", "abg", "hba1c", "sleep", "cpet", "coronary"];
+
+/** « Ne sont pas recommandés » en routine (poster), only on a clinical indication. */
+export const KCE_NOT_ROUTINE = [
+  "échocardiographie de repos",
+  "épreuve d'effort cardio-respiratoire",
+  "RX thorax",
+  "polysomnographie",
+  "EFR (avec gaz du sang)",
+  "HbA1c (non diabétique)",
+  "tests hépatiques",
+  "angioscanner coronaire",
+];
+
+export interface KceInput {
+  grade: SurgeryGrade;
+  asa: number;
+  /** Risk factors of the revised cardiac risk index (KCE definition). */
+  riskFactors: string[];
+  age?: number;
+  /** Functional capacity < 4 METs. */
+  poorMets?: boolean;
+  /** Abnormal bleeding, spontaneous or after trauma or surgery. */
+  bleedingHistory?: boolean;
+  liverDisease?: boolean;
+  /** Suspected renal impairment (age, diabetes, ACE inhibitor or ARB, diuretic, known disease…). */
+  renalSuspicion?: boolean;
+  urogenital?: boolean;
+  prosthesis?: boolean;
+  diabetic?: boolean;
+}
+
+export interface KceItem {
+  code: ExamCode;
+  strength: ExamStrength;
+  text: string;
+  grade: "forte" | "faible";
+}
+
+const GRADE_FR: Record<SurgeryGrade, string> = { minor: "mineure", intermediate: "intermédiaire", major: "majeure ou complexe" };
+const ASA_FR = (asa: number) => ["I", "II", "III", "IV", "V"][asa - 1] ?? String(asa);
+export const kceCell = (grade: SurgeryGrade, asa: number) => `chirurgie ${GRADE_FR[grade]}, ASA ${ASA_FR(asa)}`;
+
+/** The KCE grid for one cell. */
+export function kceGrid(i: KceInput): KceItem[] {
+  const out: KceItem[] = [];
+  const add = (code: ExamCode, strength: ExamStrength, text: string, grade: "forte" | "faible") => out.push({ code, strength, text, grade });
+  const rf = i.riskFactors.join(", ");
+  const minor = i.grade === "minor";
+  // ECG de repos (2.2.1)
+  if (i.riskFactors.length) add("ecg", minor ? "consider" : "recommended", `facteur de risque de l'indice cardiaque : ${rf}`, minor ? "faible" : "forte");
+  else if (!minor && i.age !== undefined && i.age >= 65) add("ecg", "consider", "65 ans ou plus, sans facteur de risque de l'indice cardiaque", "faible");
+  // Formule sanguine complète (2.2.2) : GR (Hb, Ht), GB et formule, plaquettes
+  if (i.grade === "major") add("fbc", "recommended", "chirurgie majeure ou complexe", "forte");
+  else if (i.grade === "intermediate" && i.asa >= 3) add("fbc", "consider", "ASA III-IV, surtout en cas d'affection cardiaque ou rénale aux symptômes non explorés récemment", "faible");
+  // Fonction rénale (2.2.3) : créatinine, DFG, Na⁺, K⁺
+  if (i.grade === "major" || (i.grade === "intermediate" && i.asa >= 3)) add("renal", "recommended", "créatinine, DFG, Na⁺, K⁺", "forte");
+  else if (i.asa >= 3 && minor) add("renal", "consider", "si suspicion d'altération de la fonction rénale", "faible");
+  else if (i.asa === 2 && i.renalSuspicion) add("renal", "consider", "suspicion d'altération de la fonction rénale (âge, diabète, IEC/sartan, diurétique…)", "faible");
+  // Hémostase (2.2.4) : jamais en routine
+  if (i.bleedingHistory) add("haemostasis", "consider", "antécédent de saignement anormal (spontané, après traumatisme ou chirurgie)", "faible");
+  else if (i.liverDisease && !minor) add("haemostasis", "consider", "affection hépatique chronique", "faible");
+  // Culture urinaire (2.2.5) : pas d'analyse d'urine en routine
+  if (i.urogenital || i.prosthesis) add("urine", "consider", `${i.urogenital ? "chirurgie du système urogénital" : "pose d'une prothèse articulaire"} : culture urinaire (pas d'analyse d'urine en routine)`, "faible");
+  // Imagerie cardiaque de stress non invasive (2.2.6) : jamais avant une chirurgie mineure
+  if (!minor && i.riskFactors.length && i.poorMets) add("stress", "consider", `facteur de risque (${rf}) et capacité fonctionnelle < 4 METs, seulement si le résultat change la stratégie`, "faible");
+  // HbA1c (2.3.6) : chez le diabétique, si pas de valeur des 3 derniers mois ; jamais chez le non-diabétique
+  if (i.diabetic) add("hba1c", "consider", "diabète : si pas d'HbA1c dans les 3 derniers mois", "faible");
+  return out;
 }
 
 export interface ExamInput {
@@ -300,13 +406,14 @@ function riskFactors(c: Conditions, s: Substances): boolean | undefined {
 export function recommendExams({ consultation: c, asa, mets, surgeryProfile, stopBang, crcl, bleedingHistory }: ExamInput): ExamResult {
   const recs = new Map<ExamCode, ExamRecommendation>();
   const missing: string[] = [];
-  const add = (code: ExamCode, strength: ExamStrength, text: string, source: ExamSource) => {
+  const add = (code: ExamCode, strength: ExamStrength, text: string, source: ExamSource, extra: { grade?: "forte" | "faible"; routine?: boolean } = {}) => {
+    const reason: ExamReason = { text, source, strength, ...extra };
     const r = recs.get(code);
-    if (!r) recs.set(code, { code, label: EXAM_LABELS[code], strength, reasons: [{ text, source }] });
+    if (!r) recs.set(code, { code, label: EXAM_LABELS[code], strength, reasons: [reason] });
     else {
       // The same reason from the same source, said again (profile + bleeding risk), adds nothing.
       if (r.reasons.some((x) => x.source === source && (x.text.includes(text) || text.includes(x.text)))) return;
-      r.reasons.push({ text, source });
+      r.reasons.push(reason);
       if (strength === "recommended") r.strength = "recommended";
     }
   };
@@ -339,29 +446,27 @@ export function recommendExams({ consultation: c, asa, mets, surgeryProfile, sto
     (renalDisease || (c.patient.creatinineMgDl !== undefined && c.patient.creatinineMgDl > 2) || (crcl !== undefined && crcl < 60)) && "insuffisance rénale",
     has(cond, "diabetes_insulin") && "diabète sous insuline",
   ].filter((x): x is string => !!x);
-  if (kceScope && grade && asa !== null) {
-    const g = grade === "minor" ? "mineure" : grade === "intermediate" ? "intermédiaire" : "majeure";
-    const cls = ["I", "II", "III", "IV", "V"][asa - 1] ?? String(asa);
-    const ctx = `chirurgie ${g}, ASA ${cls}`;
-    const rfText = kceRiskFactors.join(", ");
-    // ECG
-    if (kceRiskFactors.length) add("ecg", grade === "minor" ? "consider" : "recommended", `${ctx}, facteur(s) de risque : ${rfText}`, KCE_280);
-    else if (grade !== "minor" && age !== undefined && age >= 65) add("ecg", "consider", `${ctx}, 65 ans ou plus sans facteur de risque`, KCE_280);
-    // Full blood count
-    if (grade === "major") add("fbc", "recommended", ctx, KCE_280);
-    else if (grade === "intermediate" && asa >= 3) add("fbc", "consider", ctx, KCE_280);
-    // Renal function: creatinine, eGFR, Na⁺, K⁺
-    if (grade === "major" || (grade === "intermediate" && asa >= 3)) add("renal", "recommended", `${ctx} : créatinine, DFG, Na⁺, K⁺`, KCE_280);
-    else if (asa >= 3 && grade === "minor") add("renal", "consider", `${ctx} : si suspicion d'insuffisance rénale`, KCE_280);
-    else if (asa === 2 && (renalDisease || akiRisk)) add("renal", "consider", `${ctx}, suspicion d'insuffisance rénale (âge, diabète, IEC/ARA II, diurétique…)`, KCE_280);
-    // Haemostasis: never routine; bleeding history or chronic liver disease before intermediate/major surgery.
-    if (grade !== "minor" && (bleedingHistory || has(cond, "bleeding_disorder") || has(cond, "cirrhosis")))
-      add("haemostasis", "consider", `${ctx}, ${bleedingHistory || has(cond, "bleeding_disorder") ? "anamnèse hémorragique positive" : "hépatopathie chronique"}`, KCE_280);
-    // Urine culture: urogenital surgery (joint prosthesis: in the procedure's profile).
-    if (c.surgery.category === "J2") add("urine", "consider", "chirurgie du système urogénital : culture urinaire à envisager (pas d'analyse d'urine en routine)", KCE_280);
-    // Stress imaging: risk factor and poor functional capacity, if the result would change the strategy — never before minor surgery.
-    if (grade !== "minor" && kceRiskFactors.length && mets !== undefined && mets < 4)
-      add("stress", "consider", `facteur(s) de risque (${rfText}) et capacité fonctionnelle < 4 METs : seulement si le résultat change la stratégie`, KCE_280);
+  const kceInput = (g: SurgeryGrade, a: number): KceInput => ({
+    grade: g,
+    asa: a,
+    riskFactors: kceRiskFactors,
+    age,
+    poorMets: mets !== undefined && mets < 4,
+    bleedingHistory: !!bleedingHistory || has(cond, "bleeding_disorder") === true,
+    liverDisease: has(cond, "cirrhosis") === true || has(cond, "viral_hepatitis") === true,
+    renalSuspicion: renalDisease === true || akiRisk,
+    urogenital: c.surgery.category === "J2",
+    prosthesis: surgeryProfile === "arthroplasty",
+    diabetic: diabetic === true,
+  });
+  let kce: KceSummary | undefined;
+  if (kceScope) {
+    kce = { scope: true, grade: grade || undefined, asa: asa ?? undefined, riskFactors: kceRiskFactors, age65: age !== undefined && age >= 65 };
+    if (grade && asa !== null) {
+      for (const it of kceGrid(kceInput(grade, asa))) add(it.code, it.strength, `${kceCell(grade, asa)} : ${it.text}`, KCE_280, { grade: it.grade });
+    } else if (asa !== null) {
+      kce.byGrade = { minor: kceGrid(kceInput("minor", asa)), intermediate: kceGrid(kceInput("intermediate", asa)), major: kceGrid(kceInput("major", asa)) };
+    }
   }
 
   // --- NICE NG45: what the KCE grid does not cover (under 18, cardiothoracic, emergency) ---
@@ -398,29 +503,29 @@ export function recommendExams({ consultation: c, asa, mets, surgeryProfile, sto
   }
   if (has(cond, "bleeding_disorder")) add("haemostasis", "consider", "trouble de l'hémostase connu", KCE_280);
   if (isAnticoagulated(c.treatments)) add("haemostasis", "consider", "patient anticoagulé : vérifier l'effet du traitement selon la molécule et la gestion prévue", KCE_280);
-  if (diabetic) add("hba1c", "recommended", "diabète, si pas d'HbA1c dans les 3 derniers mois (jamais chez le non-diabétique)", KCE_280);
+  if (diabetic && !kceScope) add("hba1c", "consider", "diabète, si pas d'HbA1c dans les 3 derniers mois (jamais chez le non-diabétique)", KCE_280, { grade: "faible" });
   if (c.patient.sex === "F" && age !== undefined && age >= 12 && age <= 55 && has(cond, "pregnancy") !== true) add("pregnancy", "consider", "femme en âge de procréer : proposer, avec son accord", NICE_NG45);
 
   // --- ESC 2022 (non-cardiac surgery only: cardiac surgery has its own work-up, below) ---
   const nonCardiac = c.surgery.category !== "F";
   if (nonCardiac && (risk === "intermediate" || risk === "high")) {
     const r = risk === "high" ? "chirurgie à haut risque" : "chirurgie à risque intermédiaire";
-    if (cvd || rf) add("ecg", "recommended", `${r}, ${cvd ? "maladie cardiovasculaire" : "facteurs de risque cardiovasculaire"}`, ESC_2022);
+    if (cvd || rf) add("ecg", "recommended", `${r}, ${cvd ? "maladie cardiovasculaire" : "facteurs de risque cardiovasculaire"}`, ESC_2022, { routine: !cvd });
     const targeted = cvd || rf || (age !== undefined && age >= 65);
     if (targeted) {
       const who = cvd ? "maladie cardiovasculaire" : rf ? "facteurs de risque" : "65 ans ou plus";
       add("troponin", "recommended", `${r}, ${who}`, ESC_2022);
       add("bnp", "consider", `${r}, ${who}`, ESC_2022);
     }
-    add("fbc", "recommended", `${r} : dosage de l'hémoglobine`, ESC_2022);
+    add("fbc", "recommended", `${r} : dosage de l'hémoglobine`, ESC_2022, { routine: true });
   }
   if (nonCardiac && risk === "high") {
     const poor = mets !== undefined && mets < 4;
-    if (poor || has(cond, "murmur")) add("echo", "recommended", `chirurgie à haut risque${poor ? ", capacité fonctionnelle < 4 METs" : ""}${has(cond, "murmur") ? ", souffle" : ""}`, ESC_2022);
+    if (poor || has(cond, "murmur")) add("echo", "recommended", `chirurgie à haut risque${poor ? ", capacité fonctionnelle < 4 METs" : ""}${has(cond, "murmur") ? ", souffle" : ""}`, ESC_2022, { routine: !has(cond, "murmur") });
   }
   if (has(cond, "murmur") && (has(cond, "heart_failure") || risk !== "low")) add("echo", "consider", "souffle non exploré", ESC_2022);
   if (nonCardiac && risk === "high" && mets !== undefined && mets < 4 && (cvd || rf))
-    add("stress", "recommended", "chirurgie à haut risque programmée, capacité fonctionnelle < 4 METs et risque clinique élevé", ESC_2022);
+    add("stress", "recommended", "chirurgie à haut risque programmée, capacité fonctionnelle < 4 METs et risque clinique élevé", ESC_2022, { routine: true });
   if (nonCardiac && risk && risk !== "low" && (has(cond, "valve") || has(cond, "aortic_stenosis")))
     add("echo", "recommended", "valvulopathie connue ou suspectée avant chirurgie programmée à risque intermédiaire ou élevé", ESC_2022);
   if (has(cond, "heart_failure") && risk && risk !== "low") add("echo", "consider", "insuffisance cardiaque : fonction VG avant chirurgie à risque intermédiaire ou élevé, sans échographie récente", ESC_2022);
@@ -532,7 +637,22 @@ export function recommendExams({ consultation: c, asa, mets, surgeryProfile, sto
     "urine",
     "pregnancy",
   ];
-  return { recommendations: order.filter((k) => recs.has(k)).map((k) => recs.get(k)!), missing };
+  // KCE first: within its scope, a routine test is asked as strongly as the Belgian grid asks it. Screening reasons of
+  // other sources (ESC: risk factors, poor functional capacity) are kept as information without raising it; clinical
+  // indications (known disease, the procedure's own work-up, a treatment) still count.
+  if (kceScope) {
+    for (const r of recs.values()) {
+      if (!KCE_COVERED.includes(r.code)) continue;
+      const counted = r.reasons.filter((x) => x.source === KCE_280 || !x.routine);
+      r.strength = counted.some((x) => (x.strength ?? r.strength) === "recommended") ? "recommended" : "consider";
+    }
+  }
+  return {
+    recommendations: order.filter((k) => recs.has(k)).map((k) => recs.get(k)!),
+    missing,
+    kce,
+    notRoutine: kceScope ? KCE_NOT_ROUTINE : undefined,
+  };
 }
 
 /** A test whose result is already in the consultation counts as available, with its value. */
