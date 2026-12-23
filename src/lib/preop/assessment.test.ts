@@ -50,7 +50,7 @@ describe("recommended tests", () => {
   it("KCE 280 grid: major surgery, ASA III → FBC, renal; ECG only with a cardiac risk factor; diabetes → HbA1c", () => {
     const c = consult({ patient: { age: 60, sex: "M" }, conditions: { diabetes_oral: { present: true, poorlyControlled: true } }, surgery: { ...emptyConsultation().surgery, kce: "major", cardiacRisk: "low" } });
     const r = recommendExams({ consultation: c, asa: 3 });
-    expect(r.recommendations.map((x) => `${x.code}:${x.strength}`)).toEqual(["fbc:recommended", "renal:recommended", "hba1c:recommended"]);
+    expect(r.recommendations.map((x) => `${x.code}:${x.strength}`)).toEqual(["fbc:recommended", "renal:recommended", "hba1c:consider"]); // KCE: HbA1c of the diabetic, weak recommendation
     expect(r.missing).toEqual([]);
   });
   it("minor surgery, healthy patient → nothing systematic", () => {
@@ -73,7 +73,7 @@ describe("recommended tests", () => {
     const old = consult({ patient: { age: 70, sex: "F" }, conditions: {}, surgery: surgery("intermediate") });
     expect(recommendExams({ consultation: old, asa: 1 }).recommendations.map((x) => `${x.code}:${x.strength}`)).toEqual(["ecg:consider"]);
     const minor = consult({ patient: { age: 72, sex: "F" }, conditions: { hypertension: { present: true }, diabetes_oral: { present: true } }, surgery: surgery("minor") });
-    expect(recommendExams({ consultation: minor, asa: 2 }).recommendations.map((x) => `${x.code}:${x.strength}`)).toEqual(["renal:consider", "hba1c:recommended"]); // ASA II with a suspicion of renal failure (age, diabetes)
+    expect(recommendExams({ consultation: minor, asa: 2 }).recommendations.map((x) => `${x.code}:${x.strength}`)).toEqual(["renal:consider", "hba1c:consider"]); // ASA II with a suspicion of renal failure (age, diabetes)
     const bleeding = consult({ patient: { age: 43, sex: "F" }, conditions: {}, surgery: surgery("intermediate") });
     expect(recommendExams({ consultation: bleeding, asa: 1, bleedingHistory: true }).recommendations.map((x) => x.code)).toEqual(["haemostasis", "pregnancy"]);
     const child = consult({ patient: { age: 12, sex: "M" }, conditions: {}, surgery: surgery("major") });
@@ -208,5 +208,41 @@ describe("completeness", () => {
     expect(m.airway).toEqual([]); // normal until a problem is tapped
     expect(scores.results.airway.missing).toBe(0);
     expect(scores.results.airway.label).toBe("Pas de prédiction de difficulté");
+  });
+});
+
+describe("KCE 280 grid (poster and synthesis)", () => {
+  it("each cell of the poster, with its strength", async () => {
+    const { kceGrid } = await import("./exams");
+    const cell = (grade: "minor" | "intermediate" | "major", asa: number, x: Partial<Parameters<typeof kceGrid>[0]> = {}) =>
+      kceGrid({ grade, asa, riskFactors: [], ...x }).map((i) => `${i.code}:${i.strength}:${i.grade}`);
+    expect(cell("minor", 1)).toEqual([]);
+    expect(cell("minor", 1, { bleedingHistory: true })).toEqual(["haemostasis:consider:faible"]);
+    expect(cell("intermediate", 1, { age: 70 })).toEqual(["ecg:consider:faible"]);
+    expect(cell("major", 1)).toEqual(["fbc:recommended:forte", "renal:recommended:forte"]);
+    expect(cell("minor", 2, { riskFactors: ["insuffisance cardiaque"], renalSuspicion: true })).toEqual(["ecg:consider:faible", "renal:consider:faible"]);
+    expect(cell("intermediate", 2, { riskFactors: ["AVC ou AIT"], poorMets: true })).toEqual(["ecg:recommended:forte", "stress:consider:faible"]);
+    expect(cell("intermediate", 3)).toEqual(["fbc:consider:faible", "renal:recommended:forte"]);
+    expect(cell("major", 3, { liverDisease: true, prosthesis: true })).toEqual(["fbc:recommended:forte", "renal:recommended:forte", "haemostasis:consider:faible", "urine:consider:faible"]);
+    // Chronic liver disease: not before minor surgery
+    expect(cell("minor", 3, { liverDisease: true })).toEqual(["renal:consider:faible"]);
+  });
+
+  it("KCE first: a screening reason of the ESC does not raise a routine test; the summary names the cell", async () => {
+    const { recommendExams } = await import("./exams");
+    // 70 years, hypertension, intermediate surgery at intermediate cardiac risk: ECG considered (KCE), ESC kept as a reason
+    const e = emptyConsultation();
+    const c = consult({ surgery: { ...e.surgery, name: "Arthroscopie", kce: "intermediate", cardiacRisk: "intermediate" }, patient: { ...e.patient, age: 70 }, conditions: { hypertension: { present: true } } });
+    const r = recommendExams({ consultation: c, asa: 2 });
+    const ecg = r.recommendations.find((x) => x.code === "ecg")!;
+    expect(ecg.strength).toBe("consider");
+    expect(ecg.reasons.map((x) => x.source.short)).toEqual(["KCE 2016", "ESC 2022"]);
+    expect(ecg.reasons[0].grade).toBe("faible");
+    expect(r.kce).toMatchObject({ scope: true, grade: "intermediate", asa: 2, riskFactors: [], age65: true });
+    expect(r.notRoutine).toContain("RX thorax");
+    // Unknown grade: the grid for each grade
+    const u = recommendExams({ consultation: consult({ patient: { ...e.patient, age: 60 } }), asa: 3 });
+    expect(Object.keys(u.kce!.byGrade!)).toEqual(["minor", "intermediate", "major"]);
+    expect(u.kce!.byGrade!.major!.map((i) => i.code)).toEqual(["fbc", "renal"]);
   });
 });
