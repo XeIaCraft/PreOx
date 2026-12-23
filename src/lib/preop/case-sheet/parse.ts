@@ -64,6 +64,10 @@ export interface PastedConsultation {
   room?: string;
   /** Copied from MODOP by EasyPM: its fields (intervention, date, stay) come from the theatre schedule and win. */
   fromEasypm?: boolean;
+  /** What was done, from the day's anaesthesia record in CARE (EasyPM, a past case): « Anesthésie Générale (AG) ». */
+  protocol?: string;
+  /** The acts of that record, from EasyPM's list (« Intubation nasotrachéale », « VVP », « Bloc fémoral »…). */
+  acts?: string[];
 }
 
 /** First line of a copy made by EasyPM in MODOP (« EasyPM · MODOP · Salle K2 · 23/12/2026 »). */
@@ -140,7 +144,8 @@ const HEADINGS: [Section, RegExp][] = [
   ["fasting", /^(consignes\s*(pre-?\s*operatoires)?|jeune(\s+pre-?\s*operatoire)?)$/],
   ["hemstop", /^score hemstop/],
   ["airway", /^(evaluation (pour (l'|l’)?intubation|des voies aeriennes)|voies aeriennes( superieures)?|intubation|criteres d'intubation( difficile)?)$/],
-  ["ignore", /^(informations? donnees? au patient|techniques d'anesthesie|information du patient|consentement)$/],
+  // The family's antecedents are not the patient's: never read as his.
+  ["ignore", /^(informations? donnees? au patient|techniques d'anesthesie|information du patient|consentement|(antecedents?|atcd?s?)\s+familiaux)$/],
   ["exams", /^(examens?( clinique| physique| paracliniques?)?|ecg|biologie|bilan( biologique| sanguin| preoperatoire)?|examens complementaires|imagerie|consultations? specialisees?|avis specialises?|asa)$/],
   ["keep", /^(conclusion|synthese|commentaires?|remarques?)$/],
 ];
@@ -316,6 +321,19 @@ export function parseConsultation(text: string): PastedConsultation {
     if (!line) {
       easypm = false;
       continue;
+    }
+    // The anaesthesia record of the day (EasyPM, a past case): for the carnet, never a line of the sheet.
+    if (easypm) {
+      const record = line.match(/^protocole d'anesth[ée]sie\s*:\s*(.+)$/i);
+      if (record) {
+        out.protocol = record[1].trim();
+        continue;
+      }
+      const acts = line.match(/^actes d'anesth[ée]sie\s*:\s*(.+)$/i);
+      if (acts) {
+        out.acts = acts[1].split(/\s*;\s*/).map((a) => a.trim()).filter(Boolean);
+        continue;
+      }
     }
     // Another consultation added to this patient (« Compléter… »): its lines start under no heading.
     if (SEPARATOR.test(line)) {

@@ -60,6 +60,93 @@ function catalogMatch(catalog: SurgeryItem[], wording: string): SurgeryItem | un
   return undefined;
 }
 
+type Technique = Pick<CarnetCase, "general_anesthesia" | "regional_types" | "technical_acts" | "other_labels" | "details">;
+
+/** Blocks named in the record, by where they are done. */
+const UPPER_LIMB = /interscal|supraclav|infraclav|axillaire|plexus brachial/;
+const LOWER_LIMB = /femoral|fascia iliaca|peng|adducteur|saphene|sciatique|poplite|cheville|obturateur|ipack|crural/;
+/** The record's acts (EasyPM's list) → the carnet's procedures. */
+const ACT_PROCEDURES: [RegExp, string][] = [
+  [/^induction iv$/, "induction_iv"],
+  [/^induction inhalatoire$/, "induction_inhalatoire"],
+  [/^sequence rapide$/, "isr"],
+  [/^aivoc$/, "induction_aivoc"],
+  [/^masque facial$/, "masque_facial"],
+  [/^masque larynge$/, "masque_larynge"],
+  [/^intubation orotracheale$/, "iot"],
+  [/^intubation nasotracheale$/, "int_nasotracheale"],
+  [/^videolaryngoscope$/, "videolaryngoscope"],
+  [/^fibroscopie$/, "fibro_vigile"],
+  [/^double lumiere$/, "double_lumiere"],
+  [/^oxygenation haut debit$/, "oxygenation_haut_debit"],
+  [/^tracheotomie$/, "tracheotomie"],
+  [/^halogene$/, "entretien_halogene"],
+  [/^aivoc$/, "tiva"],
+  [/^sedation$/, "sedation"],
+  [/^ventilation spontanee$/, "vs"],
+  [/^vvp$/, "vvp"],
+  [/^catheter arteriel$/, "ktart"],
+  [/^voie centrale$/, "kt_central"],
+  [/^bis$/, "bis"],
+  [/^curarimetrie$/, "tof"],
+  [/^debit cardiaque$/, "debit_cardiaque"],
+  [/^nirs$/, "nirs"],
+  [/^eto$/, "ett"],
+  [/^sonde gastrique$/, "sonde_gastrique"],
+  [/^sonde urinaire$/, "sonde_urinaire"],
+  [/^rechauffement$/, "rechauffement"],
+  [/^echoguidage$/, "alr_echo"],
+  [/^neurostimulation$/, "alr_neurostim"],
+  [/^catheter perinerveux$/, "alr_catheter"],
+  [/^rachi-peri combinee$/, "rachi_peri_combinee"],
+  [/^pca$/, "pca"],
+  [/^pcea$/, "pcea"],
+  [/^infiltration$/, "infiltration_chir"],
+  [/^extubation en salle$/, "extubation_salle"],
+  [/^transfert usi$/, "transfert_si"],
+];
+
+/**
+ * What was done, from the day's anaesthesia record (EasyPM read it in CARE for a past case): the technique, the regional
+ * types and named blocks, the technical acts and the procedures — what the carnet asks, filled in. Null without a record.
+ */
+function techniqueFromRecord(c: PastedConsultation): Technique | null {
+  if (!c.protocol && !c.acts?.length) return null;
+  const acts = (c.acts ?? []).map(fold);
+  const all = fold([c.protocol ?? "", ...(c.acts ?? [])].join(" ; "));
+  const has = (a: string) => acts.includes(a);
+  const blocks = acts.filter((a) => a.startsWith("bloc ")).map((a) => a.slice(5));
+  const regional: string[] = [];
+  if (has("rachi-peri combinee")) regional.push("rachianesthesie", "peridurale");
+  if (has("rachianesthesie") || /rachi/.test(fold(c.protocol ?? ""))) regional.push("rachianesthesie");
+  if (has("peridurale") || /peridurale/.test(fold(c.protocol ?? ""))) regional.push("peridurale");
+  if (has("caudale")) regional.push("caudale");
+  if (has("alriv")) regional.push("alriv");
+  if (blocks.some((b) => UPPER_LIMB.test(b))) regional.push("plexus_brachial");
+  if (blocks.some((b) => LOWER_LIMB.test(b))) regional.push("membre_inferieur");
+  const others = (c.acts ?? []).filter((a) => /^bloc /i.test(a) && !UPPER_LIMB.test(fold(a)) && !LOWER_LIMB.test(fold(a))).map((a) => a.replace(/^bloc\s+/i, ""));
+  if (others.length || (!regional.length && !blocks.length && /\balr\b|\bbloc\b|locoregionale/.test(fold(c.protocol ?? "")))) regional.push("autre_alr");
+  const airway = ["intubation orotracheale", "intubation nasotracheale", "masque larynge", "masque facial", "videolaryngoscope", "fibroscopie", "double lumiere"].some(has);
+  const general = /\(ag\)|\bag\b|generale/.test(fold(c.protocol ?? "")) || airway || has("halogene") || has("induction iv") || has("induction inhalatoire");
+  const technical: string[] = [];
+  if (has("voie centrale")) technical.push("voie_centrale");
+  if (has("echoguidage") && (blocks.length || regional.some((r) => r !== "rachianesthesie" && r !== "peridurale"))) technical.push("echo_alr");
+  else if (has("echoguidage") && (has("voie centrale") || has("catheter arteriel"))) technical.push("echo_vasculaire");
+  if (has("eto")) technical.push("echo_cardiaque");
+  if (has("fibroscopie")) technical.push("fibroscopie");
+  if (has("videolaryngoscope")) technical.push("videolaryngoscope");
+  if (/cormack (iii|iv)\b/.test(all) && !has("fibroscopie") && !has("videolaryngoscope")) technical.push("intubation_difficile_autre");
+  const procedures = [...new Set(acts.flatMap((a) => ACT_PROCEDURES.filter(([re]) => re.test(a)).map(([, code]) => code)))];
+  if (blocks.length && !procedures.includes("alr_catheter") && !procedures.includes("alr_single_shot")) procedures.push("alr_single_shot");
+  return {
+    general_anesthesia: general,
+    regional_types: [...new Set(regional)],
+    technical_acts: technical,
+    other_labels: others.length ? { autre_alr: others.join(", ") } : {},
+    details: procedures.length ? { procedures } : {},
+  };
+}
+
 /** What the consultation says of the technique, as the carnet counts it (general anaesthesia when it says nothing). */
 function techniqueOf(c: PastedConsultation, fromCatalog: { general_anesthesia?: boolean }): Pick<CarnetCase, "general_anesthesia" | "regional_types" | "technical_acts"> {
   const a = fold(c.anaesthesia ?? "");
@@ -92,6 +179,8 @@ export interface EasypmPatient {
   hintedId: string | null;
   /** Why it will not be recorded, if so. */
   skip: string | null;
+  /** What the day's anaesthesia record says was done (« AG · Intubation nasotrachéale · VVP »), when EasyPM read it. */
+  done: string;
 }
 
 /**
@@ -110,7 +199,9 @@ export function easypmPreview(
     const stage = found && date && found.start_date <= date ? found : null;
     const skip = !initials ? "patient sans nom" : !date ? "date de l'intervention inconnue" : !stage ? "aucun stage ce jour-là" : null;
     const hint = (c.supervisor || "").trim();
-    return { index, initials: initials || "?", date, surgery: c.surgery.trim(), room: (c.room || "").trim(), supervisorHint: hint, hintedId: hint ? supervisorFromHint(data.supervisors, hint) : null, skip };
+    const technique = c.protocol ? c.protocol.replace(/^.*\((AG|ALR)\).*$/i, "$1").replace(/\s+int$/i, "") : "";
+    const done = [technique, ...(c.acts ?? []).filter((a) => !/^(VVP|Induction IV|Extubation en salle|Cormack I{1,2})$/.test(a) && fold(a) !== fold(technique))].filter(Boolean).join(" · ");
+    return { index, initials: initials || "?", date, surgery: c.surgery.trim(), room: (c.room || "").trim(), supervisorHint: hint, hintedId: hint ? supervisorFromHint(data.supervisors, hint) : null, skip, done };
   });
   const counts = new Map<string, number>();
   for (const p of patients) if (p.hintedId && !p.skip) counts.set(p.hintedId, (counts.get(p.hintedId) ?? 0) + 1);
@@ -161,10 +252,25 @@ export function casesFromEasypm(
 
     // Prepared in Préop for this patient that day: confirmed, not doubled.
     const planned = plannedCases.find((p) => p.case_date === date && p.patient_initials.toUpperCase() === initials && !out.confirmed.some((x) => x.id === p.id));
+    // What the day's anaesthesia record says was done wins over what was planned or asked for.
+    const record = techniqueFromRecord(c);
     if (planned) {
-      const patch: Partial<CarnetCase> = { planned: false, ...(planned.tutor_id && !chosen ? {} : { tutor_id: tutorId ?? planned.tutor_id }) };
+      const patch: Partial<CarnetCase> = {
+        planned: false,
+        ...(planned.tutor_id && !chosen ? {} : { tutor_id: tutorId ?? planned.tutor_id }),
+        ...(record ? { ...record, details: { ...planned.details, ...record.details } } : {}),
+      };
       out.mutations.push(patchRow("cases", planned.id, patch));
-      out.confirmed.push({ id: planned.id, before: { planned: true, tutor_id: planned.tutor_id } });
+      out.confirmed.push({
+        id: planned.id,
+        before: {
+          planned: true,
+          tutor_id: planned.tutor_id,
+          ...(record
+            ? { general_anesthesia: planned.general_anesthesia, regional_types: planned.regional_types, technical_acts: planned.technical_acts, other_labels: planned.other_labels, details: planned.details }
+            : {}),
+        },
+      });
       continue;
     }
 
@@ -189,6 +295,7 @@ export function casesFromEasypm(
       ...techniqueOf(c, fromCatalog),
       other_labels: {},
       details: {},
+      ...(record ?? {}),
       planned: false,
       off_record: false,
       participation: defaultParticipation(known, stage.id),

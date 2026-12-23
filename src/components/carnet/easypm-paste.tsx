@@ -152,8 +152,9 @@ export function EasypmReview({
         {rows.map((p) => (
           <li key={p.index} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 text-sm", p.skip && "text-foreground-subtle")}>
             <span className="w-9 shrink-0 font-mono text-xs font-semibold">{p.initials}</span>
-            <span className="min-w-0 flex-1 truncate" title={p.surgery}>
+            <span className="min-w-0 flex-1 truncate" title={p.done ? `${p.surgery} — fait : ${p.done}` : p.surgery}>
               {p.surgery || "Intervention à préciser"}
+              {p.done ? <span className="block truncate text-xs text-foreground-muted">Protocole : {p.done}</span> : null}
             </span>
             {p.skip ? (
               <span className="text-xs">{p.skip}</span>
