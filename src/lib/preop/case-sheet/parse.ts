@@ -68,6 +68,8 @@ export interface PastedConsultation {
   protocol?: string;
   /** The acts of that record, from EasyPM's list (« Intubation nasotrachéale », « VVP », « Bloc fémoral »…). */
   acts?: string[];
+  /** The anaesthesia types of the day's post-op instructions (« AG », « Rachianesthésie », « Sédation »…): the second check. */
+  postOp?: string[];
 }
 
 /** First line of a copy made by EasyPM in MODOP (« EasyPM · MODOP · Salle K2 · 23/12/2026 »). */
@@ -332,6 +334,11 @@ export function parseConsultation(text: string): PastedConsultation {
       const acts = line.match(/^actes d'anesth[ée]sie\s*:\s*(.+)$/i);
       if (acts) {
         out.acts = acts[1].split(/\s*;\s*/).map((a) => a.trim()).filter(Boolean);
+        continue;
+      }
+      const postOp = line.match(/^consignes post-op\.?\s*:\s*(.+)$/i);
+      if (postOp) {
+        out.postOp = postOp[1].split(/\s*;\s*/).map((a) => a.trim()).filter(Boolean);
         continue;
       }
     }

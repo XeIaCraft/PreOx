@@ -66,6 +66,7 @@ function useEasypmImport() {
       done ? `${done} cas enregistré${done > 1 ? "s" : ""}${dates.length === 1 ? ` le ${formatDateFr(dates[0])}` : ""}` : "Aucun cas ajouté",
       r.confirmed.length ? `${r.confirmed.length} préparé${r.confirmed.length > 1 ? "s" : ""} dans Préop confirmé${r.confirmed.length > 1 ? "s" : ""}` : "",
       r.skipped.length ? r.skipped.map((s) => `${s.initials} : ${s.reason}`).join(", ") : "",
+      r.toCheck.length ? `technique à vérifier (protocole et consignes post-op différents) : ${r.toCheck.map((t) => t.initials).join(", ")}` : "",
     ].filter(Boolean);
     const message = parts.join(" — ") + ".";
     say(message, {
@@ -152,9 +153,17 @@ export function EasypmReview({
         {rows.map((p) => (
           <li key={p.index} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 text-sm", p.skip && "text-foreground-subtle")}>
             <span className="w-9 shrink-0 font-mono text-xs font-semibold">{p.initials}</span>
-            <span className="min-w-0 flex-1 truncate" title={p.done ? `${p.surgery} — fait : ${p.done}` : p.surgery}>
+            <span className="min-w-0 flex-1 truncate" title={p.done ? `${p.surgery} — fait : ${p.done}${p.mismatch ? ` (${p.mismatch})` : ""}` : p.surgery}>
               {p.surgery || "Intervention à préciser"}
-              {p.done ? <span className="block truncate text-xs text-foreground-muted">Protocole : {p.done}</span> : null}
+              {p.verdict === "à vérifier" ? (
+                <span className="block truncate text-xs text-danger" title={p.mismatch}>
+                  ⚠ À vérifier — {p.mismatch}
+                </span>
+              ) : p.done ? (
+                <span className="block truncate text-xs text-foreground-muted">
+                  {p.verdict === "confirmé" ? "✓ Protocole et consignes post-op" : p.verdict === "consignes post-op" ? "Consignes post-op" : "Protocole"} : {p.done}
+                </span>
+              ) : null}
             </span>
             {p.skip ? (
               <span className="text-xs">{p.skip}</span>

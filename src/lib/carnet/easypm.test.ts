@@ -171,6 +171,50 @@ Type d'anesthésie souhaitée : Rachianesthésie
     expect(r.confirmed[0].before).toMatchObject({ planned: true, general_anesthesia: false, regional_types: ["rachianesthesie"] });
   });
 
+  it("double vérification : protocole d'anesthésie et consignes post-op du jour", () => {
+    const copy = (lines: string) => `EasyPM · MODOP · Salle K4 · 21/12/2026
+FICTIF, Nina
+Sexe : F
+Age : 60 ans
+Date de l'intervention : 21/12/2026
+Intitulé de l'intervention : Prothèse totale de genou droit
+Sénior : Hecquet
+${lines}
+`;
+    const ag = "Protocole d'anesthésie : Anesthésie Générale (AG)\nActes d'anesthésie : Induction IV ; Masque laryngé ; Bloc fémoral ; Échoguidage";
+    // La ligne des consignes est lue dans le bloc EasyPM, jamais comme une ligne de la feuille
+    const c = parseConsultation(copy(`${ag}\nConsignes post-op : AG`));
+    expect(c.postOp).toEqual(["AG"]);
+    expect(c.other.join(" ")).not.toMatch(/Consignes/);
+    // Même technique (le bloc d'analgésie ne compte pas comme technique principale) : confirmé
+    let p = easypmPreview(copy(`${ag}\nConsignes post-op : AG`), data).patients[0];
+    expect([p.verdict, p.mismatch]).toEqual(["confirmé", ""]);
+    let r = casesFromEasypm(copy(`${ag}\nConsignes post-op : AG`), data, catalog, [], now);
+    expect(r.toCheck).toEqual([]);
+    expect(r.added[0]).toMatchObject({ general_anesthesia: true, regional_types: ["membre_inferieur"] });
+    // Rachi + sédation des deux côtés : confirmé ; la sédation s'ajoute aux procédures
+    p = easypmPreview(copy("Protocole d'anesthésie : Rachianesthésie\nActes d'anesthésie : Rachianesthésie ; VVP\nConsignes post-op : Rachianesthésie ; Sédation"), data).patients[0];
+    expect(p.verdict).toBe("confirmé");
+    r = casesFromEasypm(copy("Protocole d'anesthésie : Rachianesthésie\nActes d'anesthésie : Rachianesthésie ; VVP\nConsignes post-op : Rachianesthésie ; Sédation"), data, catalog, [], now);
+    expect(r.added[0]).toMatchObject({ general_anesthesia: false, regional_types: ["rachianesthesie"] });
+    expect(r.added[0].details.procedures).toEqual(["vvp", "sedation"]);
+    // Différents : les deux gardés, à vérifier (fenêtre d'import et message après l'enregistrement)
+    p = easypmPreview(copy(`${ag}\nConsignes post-op : Rachianesthésie`), data).patients[0];
+    expect([p.verdict, p.mismatch]).toEqual(["à vérifier", "protocole : AG · consignes post-op : rachianesthésie"]);
+    r = casesFromEasypm(copy(`${ag}\nConsignes post-op : Rachianesthésie`), data, catalog, [], now);
+    expect(r.toCheck).toEqual([{ initials: "FN", mismatch: "protocole : AG · consignes post-op : rachianesthésie" }]);
+    expect(r.added[0]).toMatchObject({ general_anesthesia: true, regional_types: ["membre_inferieur", "rachianesthesie"] });
+    // Consignes post-op seules (protocole introuvable) : elles donnent la technique
+    p = easypmPreview(copy("Consignes post-op : Sédation"), data).patients[0];
+    expect([p.verdict, p.done]).toEqual(["consignes post-op", "Sédation"]);
+    r = casesFromEasypm(copy("Consignes post-op : Sédation"), data, catalog, [], now);
+    expect(r.added[0]).toMatchObject({ general_anesthesia: false, regional_types: [], details: { procedures: ["sedation"] } });
+    r = casesFromEasypm(copy("Consignes post-op : ALR"), data, catalog, [], now);
+    expect(r.added[0]).toMatchObject({ general_anesthesia: false, regional_types: ["autre_alr"] });
+    // Protocole seul : comme avant
+    expect(easypmPreview(copy(ag), data).patients[0].verdict).toBe("protocole");
+  });
+
   it("hors stage ou sans date : écarté avec la raison", () => {
     const r = casesFromEasypm(COPY.replace(/23\/12\/2026/g, "23/12/2025"), data, catalog, [], now);
     expect(r.added).toHaveLength(0);
