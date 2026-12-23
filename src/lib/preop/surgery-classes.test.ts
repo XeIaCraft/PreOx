@@ -22,11 +22,12 @@ describe("classes of the interventions", () => {
     const MID = /^(splenectomie|fundoplicature|cholecystectomie coelioscopique|endarteriectomie carotidienne|endoprothese aortique$|angioplastie peripherique|transplantation renale|prothese totale de (hanche|genou)|arthrodese rachidienne|lobectomie pulmonaire)/;
     expect(wrong(MID, (s) => s.cardiacRisk === "intermediate")).toEqual([]);
   });
+  // Césarienne et cholécystectomie par laparoscopie : chirurgie intermédiaire (tableau 2, page 8 de la synthèse)
   it("KCE 280 table 2: grade of the examples", () => {
     const g = (re: RegExp, grade: string) => wrong(re, (s) => s.grade === grade || s.population !== undefined);
     expect(g(/^(exerese cutanee|decompression du nerf ulnaire ou carpien|circoncision|cure d'hydrocele|cataracte$)/, "minor")).toEqual([]);
-    expect(g(/^(cure de hernie inguinale$|chirurgie des varices|amygdalectomie$|arthroscopie du genou|conisation|tympanoplastie|chirurgie de la glande sous-maxillaire)/, "intermediate")).toEqual([]);
-    expect(g(/^(cesarienne|cholecystectomie|hysterectomie par laparotomie|mastectomie|resection transuretrale de prostate|cure de hernie discale|thyroidectomie|prothese totale|colectomie|curage ganglionnaire cervical|nephrectomie|craniotomie)/, "major")).toEqual([]);
+    expect(g(/^(cure de hernie inguinale$|chirurgie des varices|amygdalectomie$|arthroscopie du genou|conisation|tympanoplastie|chirurgie de la glande sous-maxillaire|cesarienne|cholecystectomie coelioscopique)/, "intermediate")).toEqual([]);
+    expect(g(/^(cholecystectomie par laparotomie|hysterectomie par laparotomie|mastectomie|resection transuretrale de prostate|cure de hernie discale|thyroidectomie|prothese totale|colectomie|curage ganglionnaire cervical|nephrectomie|craniotomie)/, "major")).toEqual([]);
   });
   it("RCRI: intraperitoneal, intrathoracic and suprainguinal vascular surgery is flagged", () => {
     const flagged = (s: (typeof SURGERY_CATALOG)[number]) => s.rcriHighRisk;

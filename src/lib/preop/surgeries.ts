@@ -100,7 +100,7 @@ export const SURGERY_CATALOG: CatalogSurgery[] = [
   s("Ostéosynthèse de membre", "K", "intermediate", "low", "high", false, "peripheral", "Selon le segment", ["fracture", "plaque", "clou"]),
   s("Ablation de matériel", "K", "minor", "low", "minimal", false, "peripheral", "Selon le segment", ["AMO"]),
   // Chirurgie générale et digestive
-  s("Cholécystectomie cœlioscopique", "A", "major", "intermediate", "high", true, "upper_abdominal", "Décubitus dorsal", ["vésicule", "cholécystectomie"]),
+  s("Cholécystectomie cœlioscopique", "A", "intermediate", "intermediate", "high", true, "upper_abdominal", "Décubitus dorsal", ["vésicule", "cholécystectomie"]),
   s("Cure de hernie inguinale", "A", "intermediate", "low", "low", false, "peripheral", "Décubitus dorsal", ["hernie", "TEP", "Lichtenstein"]),
   s("Appendicectomie", "A", "intermediate", "intermediate", "low", true, "peripheral", "Décubitus dorsal", ["appendicite", "Mac Burney", "McBurney"]),
   s("Colectomie", "A", "major", "intermediate", "high", true, "upper_abdominal", "Décubitus dorsal ou position de Lloyd-Davies", ["hémicolectomie", "sigmoïdectomie", "résection colique"]),
@@ -132,7 +132,7 @@ export const SURGERY_CATALOG: CatalogSurgery[] = [
   s("Hystérectomie", "J1", "major", "intermediate", "high", true, "peripheral", "Décubitus dorsal ou lithotomie, Trendelenburg", ["hystérectomie"]),
   s("Cœlioscopie gynécologique", "J1", "intermediate", "low", "low", true, "peripheral", "Lithotomie, Trendelenburg", ["kystectomie ovarienne", "annexectomie", "endométriose"]),
   s("Hystéroscopie", "J1", "minor", "low", "minimal", false, "peripheral", "Lithotomie", ["résection endométriale", "polype utérin", "myome sous-muqueux"]),
-  s("Césarienne", "B", "major", "low", "high", true, "peripheral", "Décubitus dorsal, inclinaison latérale gauche"),
+  s("Césarienne", "B", "intermediate", "low", "high", true, "peripheral", "Décubitus dorsal, inclinaison latérale gauche"),
   // ORL, ophtalmo, stomato
   s("Amygdalectomie", "C", "intermediate", "low", "high", false, "peripheral", "Décubitus dorsal, tête en extension", ["adénoïdectomie"]),
   s("Chirurgie endonasale", "C", "intermediate", "low", "low", false, "peripheral", "Décubitus dorsal, proclive", ["septoplastie", "méatotomie", "turbinoplastie"]),
