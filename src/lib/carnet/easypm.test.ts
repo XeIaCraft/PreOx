@@ -134,6 +134,43 @@ describe("copie EasyPM (MODOP) : carnet de stage", () => {
     expect(confirmed.mutations[0]).toMatchObject({ rowId: "prep", patch: { planned: false, tutor_id: "sup-l" } });
   });
 
+  it("protocole d'anesthésie du jour (CARE, lu par EasyPM) : technique, ALR, actes et gestes remplis tels que faits", () => {
+    const record = (lines: string) => `EasyPM · MODOP · Salle K3 · 22/12/2026
+FICTIF, Luc
+Sexe : M
+Age : 45 ans
+Date de l'intervention : 22/12/2026
+Intitulé de l'intervention : Ostéosynthèse cheville
+Sénior : Hecquet
+${lines}
+
+Type d'anesthésie souhaitée : Rachianesthésie
+`;
+    const ag = parseConsultation(record("Protocole d'anesthésie : Anesthésie Générale (AG) int\nActes d'anesthésie : Induction IV ; Masque facial ; Intubation nasotrachéale ; VVP ; Extubation en salle ; Halogéné ; Cormack I"));
+    expect(ag.protocol).toBe("Anesthésie Générale (AG) int");
+    expect(ag.acts).toContain("Intubation nasotrachéale");
+    expect(ag.other.join(" ") + ag.history.join(" ")).not.toMatch(/Protocole|Actes|Intubation/);
+    expect(easypmPreview(record("Protocole d'anesthésie : Anesthésie Générale (AG) int\nActes d'anesthésie : Induction IV ; Masque facial ; Intubation nasotrachéale ; VVP ; Halogéné ; Cormack I"), data).patients[0].done).toBe(
+      "AG · Masque facial · Intubation nasotrachéale · Halogéné"
+    );
+    let r = casesFromEasypm(record("Protocole d'anesthésie : Anesthésie Générale (AG) int\nActes d'anesthésie : Induction IV ; Masque facial ; Intubation nasotrachéale ; VVP ; Extubation en salle ; Halogéné ; Cormack I"), data, catalog, [], now);
+    // Ce qui a été fait (le protocole), pas ce que la consultation souhaitait (rachi)
+    expect(r.added[0]).toMatchObject({ general_anesthesia: true, regional_types: [], technical_acts: [] });
+    expect(r.added[0].details.procedures).toEqual(["induction_iv", "masque_facial", "int_nasotracheale", "vvp", "extubation_salle", "entretien_halogene"]);
+    r = casesFromEasypm(record("Protocole d'anesthésie : Rachianesthésie\nActes d'anesthésie : Rachianesthésie ; Échoguidage ; Bloc poplité ; Bloc TAP ; Sédation ; VVP"), data, catalog, [], now);
+    expect(r.added[0]).toMatchObject({ general_anesthesia: false, regional_types: ["rachianesthesie", "membre_inferieur", "autre_alr"], technical_acts: ["echo_alr"], other_labels: { autre_alr: "TAP" } });
+    expect(r.added[0].details.procedures).toEqual(["alr_echo", "sedation", "vvp", "alr_single_shot"]);
+    r = casesFromEasypm(record("Actes d'anesthésie : Induction IV ; Vidéolaryngoscope ; Intubation orotrachéale ; Cathéter artériel ; Voie centrale ; Échoguidage ; Cormack III"), data, catalog, [], now);
+    expect(r.added[0]).toMatchObject({ general_anesthesia: true, technical_acts: ["voie_centrale", "echo_vasculaire", "videolaryngoscope"] });
+    // Préparé dans Préop : confirmé avec ce qui a été fait (annulable : l'avant est gardé)
+    const prepared: CarnetCase = { ...r.added[0], id: "p1", planned: true, general_anesthesia: false, regional_types: ["rachianesthesie"], technical_acts: [], details: { drugs: [] } };
+    r = casesFromEasypm(record("Protocole d'anesthésie : Anesthésie Générale (AG)\nActes d'anesthésie : Masque laryngé"), data, catalog, [prepared], now);
+    expect(r.added).toHaveLength(0);
+    const patched = applyMutations({ ...data, cases: [prepared] }, r.mutations).cases[0];
+    expect(patched).toMatchObject({ planned: false, general_anesthesia: true, regional_types: [], details: { drugs: [], procedures: ["masque_larynge"] } });
+    expect(r.confirmed[0].before).toMatchObject({ planned: true, general_anesthesia: false, regional_types: ["rachianesthesie"] });
+  });
+
   it("hors stage ou sans date : écarté avec la raison", () => {
     const r = casesFromEasypm(COPY.replace(/23\/12\/2026/g, "23/12/2025"), data, catalog, [], now);
     expect(r.added).toHaveLength(0);

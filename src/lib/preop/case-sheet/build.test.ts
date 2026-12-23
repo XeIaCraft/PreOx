@@ -115,6 +115,61 @@ const texts = (r: Result, s: ItemSection) => sec(r, s).map((i) => i.text);
 const ttt = (r: Result) => sec(r, "ttt").map((i) => `${i.text}${i.detail ? ` → ${i.detail}` : ""}`);
 
 describe("case sheet", () => {
+  it("reads EasyPM's copy of a CARE consultation read by its fields: measures, choices made, no form options", () => {
+    // EasyPM 0.37 (MODOP → PreOx): the CARE form read by its field names, antecedents and allergies from its PDF. Fictional patient.
+    const copy = [
+      "EasyPM · MODOP · Salle K2 · 17/12/2026",
+      "MOREL, Andréa",
+      "Sexe : M",
+      "Age : 50 ans",
+      "Date de l'intervention : 17/12/2026",
+      "Intitulé de l'intervention : CURE DE VARICES",
+      "Sénior : Dr Fictif",
+      "Salle : K2",
+      "",
+      "Poids 92 kg, Taille 175 cm, ASA 2, Mallampati 2",
+      "FC 68, PA 135/80, SpO2 98 %",
+      "Type d'anesthésie souhaitée : Rachianesthésie",
+      "",
+      "Antécédents :",
+      "HTA",
+      "Insuffisance veineuse",
+      "",
+      "Antécédents chirurgicaux :",
+      "Appendicectomie",
+      "",
+      "Allergies :",
+      "Aucune",
+      "",
+      "Traitement :",
+      "Coversyl 5 mg 1x/j",
+      "",
+      "Mode de vie :",
+      "Témoin de Jéhovah : Non",
+      "Tabac : Non",
+      "",
+      "Examen clinique :",
+      "Mallampati 2",
+      "",
+      "Score HEMSTOP : 1/6",
+      "",
+      "Conclusion :",
+      "Varices symptomatiques",
+      "Latéralité : gauche",
+      "Stop-Bang : Ronflements",
+      "Commentaires : consultation du 01/12/2026 NON validée dans CARE",
+    ].join("\n");
+    const p = parseConsultation(copy);
+    expect([p.weightKg, p.heightCm, p.age, p.sex, p.mallampati, p.hemstop, p.jehovah, p.mode]).toEqual([92, 175, 50, "M", 2, 1, false, "neuraxial"]);
+    expect(p.history).toEqual(["HTA", "Insuffisance veineuse"]);
+    expect(p.noKnownAllergy).toBe(true);
+    const r = buildCaseSheet(p, ctx);
+    expect(r.sheet.body).toMatch(/50 ans, M, 92 kg, 175 cm/);
+    const all = r.sheet.items.map((i) => i.text).join(" ; ");
+    expect(all).not.toMatch(/HEMSTOP|Jéhovah|Euroscore|Cockcroft|Classique|Note terminée|Fermer le groupe/i);
+    expect(texts(r, "atcd").join(" ")).toMatch(/HTA/);
+  });
+
   it("finds the catalogue's intervention behind the surgeon's wording", () => {
     const names = (t: string, sex?: "M" | "F") => surgeryCandidates(DEFAULT_CATALOGS.surgeries, t, { sex }).map((s) => s.name);
     expect(names("MILLIN", "M")[0]).toBe("Adénomectomie prostatique");

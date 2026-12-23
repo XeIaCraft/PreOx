@@ -98,6 +98,13 @@ Auscultation cardio-pulmonaire normale
 Biologie : Hb 13,2 g/dL, plaquettes 245 G/L, créatinine 1,1 mg/dL`;
 
 describe("pasted consultations", () => {
+  it("never reads the family's antecedents as the patient's", () => {
+    const p = parseConsultation("Antécédents :\nHTA\n\nAntécédents familiaux :\nPère : infarctus\n\nTraitement :\nCoversyl 5 mg");
+    expect(p.history).toEqual(["HTA"]);
+    expect(p.treatments).toEqual(["Coversyl 5 mg"]);
+    expect(JSON.stringify(p.surgical) + JSON.stringify(p.other)).not.toMatch(/infarctus/);
+  });
+
   it("reads the hospital's note: patient, intervention, fields sharing a line", () => {
     const c = parseConsultation(HOSPITAL);
     expect(c).toMatchObject({
