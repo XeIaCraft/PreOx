@@ -39,6 +39,7 @@ import { YearsView } from "@/components/carnet/years";
 import { ExportView } from "@/components/carnet/export";
 import { StatsView } from "@/components/carnet/stats";
 import { WorkdaysView } from "@/components/carnet/workdays";
+import { EasypmPaste } from "@/components/carnet/easypm-paste";
 import { localDateIso, pendingSignatureCount, sortStages, stageForDate, stageLabel } from "@/lib/carnet/logic";
 import type { CarnetStage } from "@/lib/carnet/types";
 import { cn } from "@/lib/utils";
@@ -239,6 +240,8 @@ export function CarnetApp() {
   return (
     // Grid items default to min-width: auto — one wide child would widen the whole page on a phone.
     <div className="min-w-0 pb-24 sm:pb-0 [&_.grid>*]:min-w-0">
+      {/* Patients copied from MODOP by EasyPM (« 📋 »), pasted anywhere here: cases done, filled in by themselves. */}
+      <EasypmPaste />
       <header className="mb-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="font-serif-display text-3xl font-medium text-foreground">Carnet de stage</h1>

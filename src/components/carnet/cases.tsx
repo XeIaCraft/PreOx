@@ -8,6 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { useCarnet } from "@/components/carnet/carnet-provider";
 import { CaseForm } from "@/components/carnet/case-form";
+import { EasypmImportCard } from "@/components/carnet/easypm-paste";
 import { EmptyState, SectionTitle } from "@/components/carnet/ui";
 import { deleteRow, patchRow } from "@/lib/carnet/mutations";
 import { REGIONAL_TYPES, TECHNICAL_ACTS, caseCode, operationCategoryLabel, supervisorName, techniqueLabels } from "@/lib/carnet/referentiel";
@@ -211,6 +212,8 @@ export function EntryView({ stage }: { stage: CarnetStage }) {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <section className="space-y-4">
         <SectionTitle>Nouveau cas</SectionTitle>
+        {/* Several patients at once, copied from MODOP by EasyPM: shown on the day they were recorded */}
+        <EasypmImportCard onImported={(o) => o.dates.length === 1 && setListDate(o.dates[0])} />
         <div className="rounded-[var(--radius-lg)] border border-border bg-surface p-4 sm:p-5">
           <CaseForm
             key={stage.id}
