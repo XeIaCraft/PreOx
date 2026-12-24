@@ -146,6 +146,12 @@ async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
   }
 }
 
+/** The row a change is about (« cases:<id> »). */
+function rowKey(m: CarnetMutation): string {
+  if (m.collection === "profile") return "profile";
+  return `${m.collection}:${m.op === "put" ? m.row.id : m.rowId}`;
+}
+
 export class CarnetStore {
   private base: CarnetData = emptyCarnetData();
   private queue: CarnetMutation[] = [];
@@ -220,7 +226,11 @@ export class CarnetStore {
   commit(mutations: CarnetMutation[]): void {
     if (mutations.length === 0) return;
     this.queue = [...this.queue, ...mutations];
-    this.emit();
+    // A row saved again whole (or deleted) replaces what the server refused for it before: the refused change, still
+    // shown on top of everything, would otherwise mask the correction (« impossible de modifier le cas »).
+    const replaced = new Set(mutations.filter((m) => m.op === "put" || m.op === "delete").map(rowKey));
+    const rejected = this.state.status.rejected.filter((r) => !replaced.has(rowKey(r.mutation)));
+    this.emit(rejected.length === this.state.status.rejected.length ? {} : { rejected });
     void this.persist();
     this.scheduleFlush();
   }
@@ -286,6 +296,11 @@ export class CarnetStore {
           if (result.ok) {
             this.base = applyMutation(this.base, mutation);
             done.add(result.id);
+            // Accepted whole: an older refused change of the same row is obsolete
+            if (mutation.op === "put" || mutation.op === "delete") {
+              const key = rowKey(mutation);
+              if (this.state.status.rejected.some((r) => rowKey(r.mutation) === key)) this.emit({ rejected: this.state.status.rejected.filter((r) => rowKey(r.mutation) !== key) });
+            }
           } else if (result.deferred) {
             deferred.add(result.id);
             deferredError = result.error ?? "Base de données à mettre à jour.";
@@ -297,6 +312,12 @@ export class CarnetStore {
           }
         }
         this.queue = this.queue.filter((m) => !done.has(m.id));
+        // Refused, then saved again whole in the same batch: the later, accepted version wins
+        const position = (m: CarnetMutation) => batch.findIndex((x) => x.id === m.id);
+        for (let i = rejected.length - 1; i >= 0; i--) {
+          const r = rejected[i];
+          if (batch.some((m) => done.has(m.id) && results.find((x) => x.id === m.id)?.ok && (m.op === "put" || m.op === "delete") && rowKey(m) === rowKey(r.mutation) && position(m) > position(r.mutation))) rejected.splice(i, 1);
+        }
         if (rejected.length) this.emit({ rejected: [...this.state.status.rejected, ...rejected.splice(0)] });
         else this.emit();
         await this.persist();

@@ -100,4 +100,9 @@ describe("CARE → carnet de stage", () => {
     expect(autoPlanChoices(d, data, "2026-03-20")).toMatchObject({ generalAnesthesia: false, technicalActs: ["echo_alr"], tutorId: null });
     expect(autoPlanChoices(d, { ...data, stages: [] }, "2026-03-20")).toBeNull();
   });
+
+  it("a sedation is planned « AG / sédation »; a neuraxial without its drugs, a spinal: never a case without a technique", () => {
+    expect(autoPlanChoices(dossierFromCare(payload({ techniques: ["sedation"] }), DEFAULT_CATALOGS), data, "2026-03-20")).toMatchObject({ generalAnesthesia: true, regionalTypes: [] });
+    expect(autoPlanChoices(dossierFromCare(payload({ techniques: ["neuraxial"] }), DEFAULT_CATALOGS), data, "2026-03-20")).toMatchObject({ generalAnesthesia: false, regionalTypes: ["rachianesthesie"] });
+  });
 });

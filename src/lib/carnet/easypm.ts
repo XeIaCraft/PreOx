@@ -175,7 +175,8 @@ function mainKinds(t: Technique): string[] {
   if (t.general_anesthesia) k.push("AG");
   t.regional_types.filter((r) => NEURAXIAL.includes(r)).forEach((r) => k.push(KIND_LABELS[r]));
   if (!k.length && t.regional_types.length) k.push("ALR");
-  if (!k.length && t.details.procedures?.includes("sedation")) k.push("sédation");
+  // Sedation alone: the carnet's « AG / sédation » code, the same as an AG
+  if (!k.length && t.details.procedures?.includes("sedation")) k.push("AG");
   return [...new Set(k)].sort();
 }
 
@@ -204,6 +205,21 @@ export interface DoneCheck {
  * (type of anaesthesia). Same main technique: confirmed; different: both kept, to check; one alone: that one.
  */
 export function whatWasDone(c: PastedConsultation): DoneCheck | null {
+  const check = compare(c);
+  return check ? { ...check, technique: asCarnetCode(check.technique) } : null;
+}
+
+/**
+ * The technique as the carnet codes it: a sedation is ticked « AG / sédation » (one code with the AG), and a case always
+ * has a technique (the server refuses one without: « AG / sédation », the form's default, when nothing else was read).
+ */
+function asCarnetCode<T extends Technique>(t: T): T {
+  const sedation = t.details.procedures?.includes("sedation") ?? false;
+  const none = !t.general_anesthesia && t.regional_types.length === 0 && t.technical_acts.length === 0;
+  return sedation || none ? { ...t, general_anesthesia: true } : t;
+}
+
+function compare(c: PastedConsultation): DoneCheck | null {
   const record = techniqueFromRecord(c);
   const postOp = techniqueFromPostOp(c.postOp ?? []);
   const fromRecord = record ? mainKinds(record) : [];
@@ -230,7 +246,7 @@ function techniqueOf(c: PastedConsultation, fromCatalog: { general_anesthesia?: 
   if (/plexus|interscal|axillaire|supraclav|infraclav/.test(a)) regional.push("plexus_brachial");
   if (/femoral|crural|poplit|sciatique|cheville|adducteur/.test(a)) regional.push("membre_inferieur");
   const block = /\balr\b|\bbloc\b|locoregionale/.test(a);
-  const general = /\bag\b|generale|intubation|masque laryng/.test(a) || (!regional.length && !block && c.mode !== "sedation") || (!a && fromCatalog.general_anesthesia === true);
+  const general = /\bag\b|generale|intubation|masque laryng|sedation/.test(a) || c.mode === "sedation" || (!regional.length && !block) || (!a && fromCatalog.general_anesthesia === true);
   return {
     general_anesthesia: general,
     regional_types: regional.length ? regional : block ? ["autre_alr"] : [],
@@ -353,6 +369,7 @@ export function casesFromEasypm(
         planned: false,
         ...(planned.tutor_id && !chosen ? {} : { tutor_id: tutorId ?? planned.tutor_id }),
         ...(record ? { ...record, details: { ...planned.details, ...record.details } } : {}),
+        ...(!record && !planned.general_anesthesia && !planned.regional_types.length && !planned.technical_acts.length ? { general_anesthesia: true } : {}),
       };
       out.mutations.push(patchRow("cases", planned.id, patch));
       out.confirmed.push({

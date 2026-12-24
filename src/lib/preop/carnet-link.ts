@@ -72,9 +72,12 @@ export function autoPlanChoices(d: Dossier, data: Pick<CarnetData, "stages" | "c
   const stage = stageForDate(data.stages, date);
   if (!stage) return null;
   const t = d.plan.techniques.length ? d.plan.techniques : d.consultation.techniques;
-  const regionalTypes = suggestedRegionalTypes(d);
+  const suggested = suggestedRegionalTypes(d);
+  // Neuraxial without its drugs written: a spinal, the usual one (the carnet refuses a case without a technique)
+  const regionalTypes = suggested.length || !t.includes("neuraxial") ? suggested : ["rachianesthesie"];
   const technicalActs = t.some((x) => x === "deep_block" || x === "superficial_block") ? ["echo_alr"] : [];
-  const generalAnesthesia = t.includes("general") || (!regionalTypes.length && !technicalActs.length && !t.includes("sedation") && !t.includes("neuraxial"));
+  // A sedation is the carnet's « AG / sédation » code, the same as an AG
+  const generalAnesthesia = t.includes("general") || t.includes("sedation") || (!regionalTypes.length && !technicalActs.length);
   return {
     stageId: stage.id,
     generalAnesthesia,
