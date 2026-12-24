@@ -23,11 +23,14 @@ describe("anaesthesia technique: evidence and patient", () => {
     expect(a.patient.some((n) => n.refs.includes("delirium2023"))).toBe(true);
   });
 
-  it("antithrombotics: neuraxial with caution, the delay in the treatments; aspirin alone is not one", () => {
+  it("antithrombotics: neuraxial after the delay when scheduled, with caution in an emergency; aspirin alone is not one", () => {
     const a = advice(/prothèse totale de genou/i, { treatments: [t("B01AF01", "Rivaroxaban")] });
     const n = a.options.find((o) => o.mode === "neuraxial")!;
-    expect(n.level).toBe("caution");
-    expect(n.refs).toEqual(["alrEsaic2022"]);
+    expect(n.level).not.toBe("caution");
+    expect(n.why).toEqual(["Rivaroxaban : après le délai d'arrêt avant une ponction (voir Traitements)"]);
+    expect(a.patient.map((x) => x.level)).toEqual(["medium"]);
+    const u = advice(/prothèse totale de genou/i, { treatments: [t("B01AF01", "Rivaroxaban")], emergency: true }).options.find((o) => o.mode === "neuraxial")!;
+    expect([u.level, u.refs]).toEqual(["caution", ["alrEsaic2022"]]);
     expect(advice(/prothèse totale de genou/i, { treatments: [t("B01AC06", "Acide acétylsalicylique")] }).patient).toEqual([]);
     expect(a.prospect?.title).toBe("Prothèse totale de genou");
   });

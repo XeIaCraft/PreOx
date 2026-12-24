@@ -123,9 +123,17 @@ export function techniqueAdvice(s: SurgeryItem | undefined, p: TechniquePatient,
   // --- What the patient changes ---
   const at = antithrombotic(p.treatments);
   if (at.length && regionalPossible) {
-    const why = `${at.map((t) => t.name).join(", ")} : ponction ou bloc profond seulement après le délai d'arrêt (voir Traitements)`;
-    caution("neuraxial", why, ["alrEsaic2022"]);
-    patient.push({ level: "high", refs: ["alrEsaic2022"], text: `${at.map((t) => t.name).join(", ")} : rachianesthésie, péridurale et bloc profond seulement après le délai d'arrêt ; bloc superficiel compressible possible.` });
+    const names = at.map((t) => t.name).join(", ");
+    // Scheduled surgery : the drug is stopped beforehand, so the neuraxial block stays an option once the delay is
+    // respected (it often is the best one : knee, hip) ; in an emergency the delay cannot be waited for
+    if (p.emergency) {
+      caution("neuraxial", `${names} : ponction ou bloc profond seulement après le délai d'arrêt (voir Traitements)`, ["alrEsaic2022"]);
+      patient.push({ level: "high", refs: ["alrEsaic2022"], text: `${names} : rachianesthésie, péridurale et bloc profond seulement après le délai d'arrêt ; bloc superficiel compressible possible.` });
+    } else {
+      const o = opt("neuraxial");
+      if (o) o.why.push(`${names} : après le délai d'arrêt avant une ponction (voir Traitements)`);
+      patient.push({ level: "medium", refs: ["alrEsaic2022"], text: `${names} : rachianesthésie, péridurale et bloc profond possibles si l'arrêt respecte le délai avant une ponction (souvent plus long que pour la chirurgie) ; sinon AG ou bloc superficiel compressible.` });
+    }
   }
   if (has("thrombocytopenia") && regionalPossible) {
     caution("neuraxial", "thrombopénie : numération récente avant toute ponction", has("pregnancy") ? ["platelets2021"] : []);

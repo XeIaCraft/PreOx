@@ -18,6 +18,10 @@ import { classesOf, fold, medicationOf, type AllergenItem, type AttentionSpec } 
 import type { ConsultationScores } from "./consultation-scores";
 import { ecgSummary, examSummary, urgencyOf, type AllergyEntry, type ConsultationState } from "./dossier";
 import { ARISCAT_REFERENCE, MASK_VENTILATION_ITEMS, MASK_VENTILATION_REFERENCE, PEN_FAST_REFERENCE, penFast, type MaskVentilationItem } from "./scores";
+
+/** A written reaction to a penicillin : benign skin or digestive (urticaria, rash), or severe (anaphylaxis, SJS…). */
+const BENIGN_REACTION = /\b(urticaire|urticarien|eruption|rash|prurit|exantheme|erytheme|rougeurs?|boutons|plaques|cutanee?|eczema|nausees?|diarrhee|digestif)/;
+const SEVERE_REACTION = /\b(anaphyla|choc|quincke|angio.?oedeme|oedeme (de la )?(face|glotte|larynx|levres)|bronchospasme|dyspnee|stevens|lyell|necrolyse|dress|pustulose|hypotension|reanimation|intube|grade (iii|iv|3|4))/;
 import { implausibleValues, valueFindings } from "./value-checks";
 import { nutritionGrade, thromboticRisk } from "./periop-risks";
 import type { ProtocolContent, ProtocolRisk } from "./protocols";
@@ -113,6 +117,21 @@ export function attentionPoints(c: ConsultationState, scores: ConsultationScores
             }
           : { id: `allergy-${allergen.id}`, level: "high", title: `${title} — PEN-FAST ${pf.value}/5`, detail: `${allergen.attention.text} Avis allergologique.`, material: allergen.attention.material, why, source: PEN_FAST_REFERENCE.label }
       );
+    } else if (allergen.assessment === "pen-fast" && entry?.reaction && BENIGN_REACTION.test(fold(entry.reaction)) && !SEVERE_REACTION.test(fold(entry.reaction))) {
+      // The reaction is written and benign (urticaria, rash) : what changes for the prophylaxis, not « préciser la réaction »
+      add({
+        id: `allergy-${allergen.id}`,
+        level: "medium",
+        title: `${title} — ${entry.reaction}, non grave`,
+        detail: "Réaction non grave : céfazoline possible sans test (chaîne latérale différente, réaction croisée rare) ; PEN-FAST pour proposer de lever l'étiquette.",
+        why,
+        source: "Drug allergy practice parameter 2022 (Khan et al., doi:10.1016/j.jaci.2022.08.028)",
+      });
+      add({ id: `penfast-${allergen.id}`, level: "info", title: "Évaluer l'allergie avec PEN-FAST", detail: "Délai depuis la réaction, gravité, traitement nécessaire : 9 allergies à la pénicilline déclarées sur 10 ne se confirment pas.", source: PEN_FAST_REFERENCE.label });
+    } else if (allergen.assessment === "pen-fast" && entry?.reaction && SEVERE_REACTION.test(fold(entry.reaction))) {
+      add({ id: `allergy-${allergen.id}`, level: "high", title: `${title} — ${entry.reaction}`, detail: /stevens|lyell|necrolyse|dress|pustulose/.test(fold(entry.reaction))
+          ? "Toxidermie grave : aucune bêtalactamine (céfazoline comprise) ; antibioprophylaxie alternative ; avis allergologique."
+          : "Réaction immédiate grave : céfazoline encore utilisable (chaîne latérale différente), injection lente sous surveillance ; bilan allergologique à proposer.", material: allergen.attention.material, why, source: allergen.source });
     } else {
       add(fromSpec(`allergy-${allergen.id}`, title, allergen.attention, why, allergen.source));
       if (allergen.assessment === "pen-fast")
@@ -323,13 +342,18 @@ export function attentionPoints(c: ConsultationState, scores: ConsultationScores
     });
 
   const asaClass = scores.asa ?? 0;
+  // Major and bleeding surgery : an arterial line when the patient (ASA ≥ 3) or the surgery (high cardiac risk) asks for
+  // it — not for a knee or hip replacement in a fit patient
+  const bleedingMajor = c.surgery.bleedingRisk === "high" && c.surgery.kce === "major" && (asaClass >= 3 || c.surgery.cardiacRisk === "high");
   const invasive =
-    (c.surgery.bleedingRisk === "high" && c.surgery.kce === "major") ||
+    bleedingMajor ||
     asaClass >= 4 ||
     has(cond, "pulmonary_hypertension") === true ||
     cond.aortic_stenosis?.severe === true ||
     cond.heart_failure?.severe === true ||
-    /cardiaque|CEC|aorte|aortique|hépatectomie|pancréat|transplant|craniotomie|œsophagectomie/i.test(c.surgery.name);
+    /cardiaque|CEC|aorte|aortique|hépatectomie|pancréat|transplant|craniotomie|œsophagectomie/i.test(c.surgery.name) ||
+    // Cervical cord decompression : the mean pressure keeps the cord perfused (beat-to-beat, prone)
+    /(laminectomie|décompression|arthrodèse|corporectomie|laminoplastie).*cervical|cervical.*(laminectomie|décompression|arthrodèse|corporectomie)|myélopathie/i.test(c.surgery.name);
   if (invasive)
     add({
       id: "invasive-monitoring",
@@ -337,7 +361,7 @@ export function attentionPoints(c: ConsultationState, scores: ConsultationScores
       title: "Pression artérielle invasive à prévoir",
       detail: "Indications : chirurgie majeure ou hémorragique, maladie organique sévère demandant un contrôle précis de la pression, gazométries et ionogrammes répétés. Tester l'arcade palmaire (Allen ou oxymètre) avant un cathéter radial.",
       why: [
-        c.surgery.bleedingRisk === "high" && c.surgery.kce === "major" ? `${surgeryName} : majeure et hémorragique` : "",
+        bleedingMajor ? `${surgeryName} : majeure et hémorragique${asaClass >= 3 ? `, ASA ${asaClass}` : ""}` : "",
         asaClass >= 4 ? `ASA ${asaClass}` : "",
         has(cond, "pulmonary_hypertension") ? "hypertension pulmonaire" : "",
         cond.aortic_stenosis?.severe ? "rétrécissement aortique serré" : "",
@@ -549,7 +573,8 @@ export function attentionPoints(c: ConsultationState, scores: ConsultationScores
     const bmi = scores.derived.bmi;
     if (bmi !== undefined && bmi >= 35) gastric.push(`obésité (IMC ${Math.round(bmi)})`);
     if (has(cond, "pregnancy")) gastric.push("grossesse");
-    if (anyOf(cond, ["diabetes_oral", "diabetes_insulin"]) === true) gastric.push("diabète");
+    // Diabetes slows emptying when long-standing (neuropathy) : insulin-treated or with complications, not every T2D
+    if (has(cond, "diabetes_insulin") || (has(cond, "diabetes_oral") && (cond.diabetes_oral?.poorlyControlled === true || has(cond, "neuropathy")))) gastric.push("diabète ancien (neuropathie autonome possible)");
     if (has(cond, "bowel_obstruction") || has(cond, "gastroparesis")) gastric.push("obstruction ou gastroparésie");
     if (has(cond, "cirrhosis") || has(cond, "dialysis")) gastric.push("dysfonction hépatique ou rénale sévère");
     if (anyOf(cond, ["neuromuscular", "myotonic_dystrophy", "duchenne", "als"]) === true) gastric.push("maladie neuromusculaire");

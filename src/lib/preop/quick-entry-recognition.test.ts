@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseQuickEntry } from "./quick-entry";
+import { applyQuickEntry, parseQuickEntry } from "./quick-entry";
 import { deduceConditions } from "./derive";
 import { emptyConsultation, type ConsultationState } from "./dossier";
 import { DEFAULT_CATALOGS } from "./catalog-defaults";
@@ -63,6 +63,46 @@ describe("saisie libre : rubriques d'un courrier", () => {
     expect(r.treatments.map((t) => t.name)).toEqual(["Apixaban", "Bisoprolol"]);
     expect(r.conditions.map((c) => c.id)).toContain("valve");
     expect(r.freeTreatments).toEqual([]);
+  });
+});
+
+describe("saisie libre : traitements d'un épisode passé", () => {
+  const actuels = (t: string) => lire(t).treatments.map((x) => x.name);
+  const passes = (t: string) => lire(t).pastTreatments.map((x) => x.name);
+  it("leaves out the treatment of an old acute episode, keeps it apart", () => {
+    const t = "Antécédents\nEP 2012 traitée par Sintrom pendant 6 mois\nPneumonie il y a 10 ans sous Augmentin\nPhlébite 2015 Xarelto 3 mois";
+    expect(actuels(t)).toEqual([]);
+    expect(passes(t)).toEqual(["Acénocoumarol", "Amoxicilline + acide clavulanique", "Rivaroxaban"].map((n) => expect.stringMatching(new RegExp(n.split(" ")[0], "i"))));
+  });
+  it("keeps what is taken now : « sous », « depuis », an interval, the treatment section", () => {
+    expect(actuels("Antécédents\nAVC 2018 sous Asaflow\nFA depuis 2019, Eliquis 5 mg 2x/j\nOstéoporose sous Prolia 1x/6 mois\nHTA traitée par Coversyl")).toEqual(
+      ["Acide acétylsalicylique", "Apixaban", "Dénosumab", "Périndopril"]);
+    expect(actuels("Traitement\nEliquis 5 mg 2x/j\nSintrom 2010-2012")).toEqual(["Apixaban"]);
+  });
+  it("« X remplacé par Y » : Y now, X past", () => {
+    const r = lire("Antécédents\nFA, Sintrom remplacé par Eliquis");
+    expect([r.treatments.map((x) => x.name), r.pastTreatments.map((x) => x.name)]).toEqual([["Apixaban"], [expect.stringMatching(/coumarol/i)]]);
+  });
+  it("reads « Traitement de sortie : » as a treatment list, keeps the course length", () => {
+    const r = lire("Motif : pneumonie\nTraitement de sortie :\nAugmentin 875 mg 3x/j pendant 7 jours\nCoversyl 5 mg\nPhlébite il y a 3 ans");
+    expect(r.treatments.map((x) => [x.name.split(" ")[0], x.courseDays])).toEqual([["Amoxicilline", 7], ["Périndopril", undefined]]);
+    expect(r.pastTreatments).toEqual([]);
+  });
+  it("notes how long a course lasts in the treatment section", () => {
+    expect(lire("Traitement\nAugmentin 875 mg 3x/j x 7 jours\nClexane 40 mg pendant 4 semaines\nProlia 1x/6 mois").treatments.map((x) => [x.name.split(" ")[0], x.courseDays])).toEqual(
+      [["Amoxicilline", 7], ["Énoxaparine", 28], ["Dénosumab", undefined]]);
+  });
+});
+
+describe("saisie libre : indication de l'anticoagulant ou de l'antiagrégant", () => {
+  const indications = (t: string) => applyQuickEntry(emptyConsultation(), lire(t)).treatments.map((x) => [x.name, x.indication]);
+  it("takes it from the antecedents when they say it without doubt", () => {
+    expect(indications("Antécédents\nFA permanente\nEP 2019\nTraitement\nEliquis 5 mg 2x/j")).toEqual([["Apixaban", "af"]]);
+    expect(indications("Antécédents\nValve mécanique aortique\nFA\nTraitement\nSintrom")).toEqual([[expect.stringMatching(/coumarol/i), "mechanical_valve"]]);
+    expect(indications("Antécédents\nStent IVA 03/2026\nAVC 2015\nTraitement\nAsaflow 80 mg\nBrilique 90 mg 2x/j")).toEqual([[expect.stringMatching(/acétylsalicylique/i), "coronary_stent"], ["Ticagrélor", "coronary_stent"]]);
+  });
+  it("does not guess primary prevention", () => {
+    expect(indications("Antécédents\nHTA\nDiabète type 2\nTraitement\nAsaflow 80 mg")).toEqual([[expect.stringMatching(/acétylsalicylique/i), undefined]]);
   });
 });
 
