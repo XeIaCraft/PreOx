@@ -34,6 +34,11 @@ function upgradeFields(collection: CarnetCollection, row: Row, full: boolean): R
       if (!next.details || typeof next.details !== "object") next.details = {};
       if (typeof next.planned !== "boolean") next.planned = false;
       if (typeof next.off_record !== "boolean") next.off_record = false;
+      // Sedations imported from EasyPM before they were coded « AG / sédation » came without any technique and were
+      // refused by the server (kept on the device, masking every later edit): the carnet's code for them, AG / sédation.
+      if (next.off_record === false && next.general_anesthesia === false && !(next.regional_types as unknown[]).length && !(next.technical_acts as unknown[]).length) {
+        next.general_anesthesia = true;
+      }
     }
     return next;
   }

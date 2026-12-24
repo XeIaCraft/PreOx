@@ -5,6 +5,8 @@ import { parseConsultation, parsePastedConsultations } from "@/lib/preop/case-sh
 import { applyMutations } from "./logic";
 import { casesFromEasypm, easypmPreview, isEasypmText, isoOf } from "./easypm";
 import { emptyCarnetData, type CarnetCase, type CarnetStage, type CarnetSupervisor } from "./types";
+import { ROW_SCHEMAS } from "./schemas";
+import { upgradeRow } from "./compat";
 
 // What EasyPM copies from MODOP (« 📋 Salle »): invented patients, one block each.
 const COPY = `EasyPM · MODOP · Salle K2 · 23/12/2026
@@ -158,7 +160,8 @@ Type d'anesthésie souhaitée : Rachianesthésie
     expect(r.added[0]).toMatchObject({ general_anesthesia: true, regional_types: [], technical_acts: [] });
     expect(r.added[0].details.procedures).toEqual(["induction_iv", "masque_facial", "int_nasotracheale", "vvp", "extubation_salle", "entretien_halogene"]);
     r = casesFromEasypm(record("Protocole d'anesthésie : Rachianesthésie\nActes d'anesthésie : Rachianesthésie ; Échoguidage ; Bloc poplité ; Bloc TAP ; Sédation ; VVP"), data, catalog, [], now);
-    expect(r.added[0]).toMatchObject({ general_anesthesia: false, regional_types: ["rachianesthesie", "membre_inferieur", "autre_alr"], technical_acts: ["echo_alr"], other_labels: { autre_alr: "TAP" } });
+    // La sédation se code « AG / sédation » (même code qu'une AG), avec la rachi et les blocs
+    expect(r.added[0]).toMatchObject({ general_anesthesia: true, regional_types: ["rachianesthesie", "membre_inferieur", "autre_alr"], technical_acts: ["echo_alr"], other_labels: { autre_alr: "TAP" } });
     expect(r.added[0].details.procedures).toEqual(["alr_echo", "sedation", "vvp", "alr_single_shot"]);
     r = casesFromEasypm(record("Actes d'anesthésie : Induction IV ; Vidéolaryngoscope ; Intubation orotrachéale ; Cathéter artériel ; Voie centrale ; Échoguidage ; Cormack III"), data, catalog, [], now);
     expect(r.added[0]).toMatchObject({ general_anesthesia: true, technical_acts: ["voie_centrale", "echo_vasculaire", "videolaryngoscope"] });
@@ -196,7 +199,7 @@ ${lines}
     p = easypmPreview(copy("Protocole d'anesthésie : Rachianesthésie\nActes d'anesthésie : Rachianesthésie ; VVP\nConsignes post-op : Rachianesthésie ; Sédation"), data).patients[0];
     expect(p.verdict).toBe("confirmé");
     r = casesFromEasypm(copy("Protocole d'anesthésie : Rachianesthésie\nActes d'anesthésie : Rachianesthésie ; VVP\nConsignes post-op : Rachianesthésie ; Sédation"), data, catalog, [], now);
-    expect(r.added[0]).toMatchObject({ general_anesthesia: false, regional_types: ["rachianesthesie"] });
+    expect(r.added[0]).toMatchObject({ general_anesthesia: true, regional_types: ["rachianesthesie"] });
     expect(r.added[0].details.procedures).toEqual(["vvp", "sedation"]);
     // Différents : les deux gardés, à vérifier (fenêtre d'import et message après l'enregistrement)
     p = easypmPreview(copy(`${ag}\nConsignes post-op : Rachianesthésie`), data).patients[0];
@@ -208,7 +211,13 @@ ${lines}
     p = easypmPreview(copy("Consignes post-op : Sédation"), data).patients[0];
     expect([p.verdict, p.done]).toEqual(["consignes post-op", "Sédation"]);
     r = casesFromEasypm(copy("Consignes post-op : Sédation"), data, catalog, [], now);
-    expect(r.added[0]).toMatchObject({ general_anesthesia: false, regional_types: [], details: { procedures: ["sedation"] } });
+    // Sédation seule : le code « AG / sédation » ; le cas est valide pour le serveur (sinon refusé, et plus modifiable)
+    expect(r.added[0]).toMatchObject({ general_anesthesia: true, regional_types: [], details: { procedures: ["sedation"] } });
+    const parsed = ROW_SCHEMAS.cases.safeParse({ ...r.added[0], id: "00000000-0000-4000-8000-000000000003", stage_id: "00000000-0000-4000-8000-000000000004", tutor_id: null, created_at: "2026-12-23T18:00:00.000Z" });
+    expect(parsed.error?.issues.map((i) => `${i.path.join(".")} ${i.message}`) ?? []).toEqual([]);
+    // Protocole « sédation » et consignes « AG » : même code, confirmé
+    p = easypmPreview(copy("Protocole d'anesthésie : Sédation\nActes d'anesthésie : Sédation ; VVP\nConsignes post-op : AG"), data).patients[0];
+    expect([p.verdict, p.mismatch]).toEqual(["confirmé", ""]);
     r = casesFromEasypm(copy("Consignes post-op : ALR"), data, catalog, [], now);
     expect(r.added[0]).toMatchObject({ general_anesthesia: false, regional_types: ["autre_alr"] });
     // Protocole seul : comme avant
@@ -220,5 +229,16 @@ ${lines}
     expect(r.added).toHaveLength(0);
     expect(r.skipped.map((s) => s.reason)).toEqual(["aucun stage ce jour-là", "aucun stage ce jour-là"]);
     expect(isoOf("3/1/27")).toBe("2027-01-03");
+  });
+});
+
+describe("cas de sédation importés avant le code « AG / sédation »", () => {
+  it("réparés à l'arrivée : le serveur les accepte (et la correction n'est plus masquée)", () => {
+    const old = { id: "00000000-0000-4000-8000-000000000001", stage_id: "00000000-0000-4000-8000-000000000002", case_date: "2026-12-21", patient_initials: "FN", operation: "Coloscopie", operation_category: "X", pediatric_under_4: false, general_anesthesia: false, regional_types: [], technical_acts: [], other_labels: {}, details: { procedures: ["sedation"] }, planned: false, off_record: false, participation: 3, tutor_id: null, signature_id: null, notes: "", created_at: "2026-12-21T10:00:00.000Z" };
+    expect(ROW_SCHEMAS.cases.safeParse(old).success).toBe(false);
+    expect(upgradeRow("cases", old)).toMatchObject({ general_anesthesia: true });
+    expect(ROW_SCHEMAS.cases.safeParse(upgradeRow("cases", old)).success).toBe(true);
+    // Hors carnet : pas de technique exigée, rien n'est changé
+    expect(upgradeRow("cases", { ...old, off_record: true })).toMatchObject({ general_anesthesia: false });
   });
 });
