@@ -387,7 +387,9 @@ export function clinicalPathway(i: PathwayInput): PathwayStep[] {
     }
     const usual = a?.options.filter((x) => x.level === "usual").map((x) => x.label) ?? [];
     const possible = a?.options.filter((x) => x.level === "possible").map((x) => x.label) ?? [];
-    const airway = a?.airway ? `${a.airway.device}${a.airway.rsi ? ", séquence rapide" : ""}` : "";
+    // The airway device is for a general anaesthesia : said so when the usual technique is a block
+    const regionalFirst = !!a?.options.some((x) => x.level === "usual" && x.mode !== "general") && !a?.options.some((x) => x.level === "usual" && x.mode === "general");
+    const airway = a?.airway ? `${regionalFirst ? "si AG : " : ""}${a.airway.device}${a.airway.rsi ? ", séquence rapide" : ""}` : "";
     step(
       "technique",
       items.some((x) => x.level === "medium" || x.level === "high") ? "todo" : "info",

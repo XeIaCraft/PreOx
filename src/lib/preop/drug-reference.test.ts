@@ -70,6 +70,26 @@ describe("regional anaesthesia (chap. 12–14)", () => {
 
   it("suggests a gastric ultrasound when the stomach may not be empty", () => {
     const c: ConsultationState = { ...emptyConsultation(), conditions: { diabetes_insulin: { present: true } } };
-    expect(attentionPoints(c, consultationScores(c)).find((p) => p.id === "gastric-us")?.why).toBe("diabète");
+    expect(attentionPoints(c, consultationScores(c)).find((p) => p.id === "gastric-us")?.why).toBe("diabète ancien (neuropathie autonome possible)");
+    // Type 2 diabetes under oral drugs, well controlled : the standard fast holds
+    const t2: ConsultationState = { ...emptyConsultation(), conditions: { diabetes_oral: { present: true } } };
+    expect(attentionPoints(t2, consultationScores(t2)).some((p) => p.id === "gastric-us")).toBe(false);
+  });
+  it("keeps the arterial line for a major bleeding surgery in an ASA 3 patient, not in a fit one", () => {
+    const ptg = (asa: 2 | 3): ConsultationState => ({ ...emptyConsultation(), asa, surgery: { ...emptyConsultation().surgery, name: "Prothèse totale de genou", bleedingRisk: "high", kce: "major", cardiacRisk: "intermediate" } });
+    const artere = (c: ConsultationState) => attentionPoints(c, consultationScores(c)).some((p) => p.id === "invasive-monitoring");
+    expect([artere(ptg(2)), artere(ptg(3))]).toEqual([false, true]);
+  });
+});
+
+describe("allergie aux pénicillines : la réaction écrite décide", () => {
+  const avec = (reaction: string): ConsultationState => ({ ...emptyConsultation(), patient: { ...emptyConsultation().patient, allergyList: [{ allergenId: "betalactams", label: "Pénicilline", reaction }] } });
+  const point = (c: ConsultationState) => attentionPoints(c, consultationScores(c)).find((p) => p.id === "allergy-betalactams");
+  it("urticaire : non grave, céfazoline possible", () => {
+    expect(point(avec("urticaire"))).toMatchObject({ level: "medium", title: expect.stringMatching(/urticaire, non grave/) });
+  });
+  it("anaphylaxie : grave ; Stevens-Johnson : aucune bêtalactamine", () => {
+    expect(point(avec("choc anaphylactique"))?.level).toBe("high");
+    expect(point(avec("Stevens-Johnson"))?.detail).toMatch(/aucune bêtalactamine/);
   });
 });

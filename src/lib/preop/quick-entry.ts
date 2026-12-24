@@ -12,6 +12,7 @@ import { fold, type Catalogs } from "./catalog";
 import type { Qualifier, Substances, TobaccoStatus, DrugCode } from "./history";
 import type { ClinicalExam, ConsultationPatient, ConsultationState } from "./dossier";
 import { CREATININE_UMOL_PER_MG_DL } from "./scores";
+import type { Indication } from "./rules/types";
 
 export interface QuickCondition {
   id: string;
@@ -33,6 +34,8 @@ export interface QuickTreatment {
   from: string;
   /** Read from a brand written with one letter off (« Nexium » → ésoméprazole) : to check. */
   approximate?: boolean;
+  /** A course of limited duration (« Augmentin 7 jours ») : over once these days have passed since the note. */
+  courseDays?: number;
 }
 
 export interface QuickAllergy {
@@ -75,6 +78,8 @@ export interface QuickEntryResult {
   treatments: QuickTreatment[];
   /** Lines of a treatment section with no catalogue match — kept as free-text treatments. */
   freeTreatments: string[];
+  /** Treatments of the past, not taken now (« EP 2012 traitée par Sintrom 6 mois », « Sintrom remplacé par Eliquis »). */
+  pastTreatments: { id: string; name: string; from: string }[];
   allergies: QuickAllergy[];
   noKnownAllergy?: boolean;
   substances: Partial<Substances>;
@@ -104,7 +109,7 @@ const SECTION_WORDS: [Section, RegExp][] = [
   ["family", /^(antecedents?|atcd?s?)\s+familiaux|^familia(l|ux)/],
   ["surgical", /^(antecedents?|atcd?s?)\s+(chirurgicaux|chir|operatoires|anesthesiques)|^chirurgi(e|caux)\s+anterieure|^interventions?\s+anterieures?|^anesthesies?\s+anterieures?/],
   ["history", /^(antecedents?|atcd?s?|ant\.?)(\s+medicaux|\s+personnels)?$|^(antecedents?|atcd?s?)\s+medicaux|^comorbidites|^pathologies|^probleme(s)? medica/],
-  ["treatment", /^(traitements?|ttt|tt|medications?|medicaments?)(\s+(habituels?|actuels?|a domicile|en cours|chronique))?$/],
+  ["treatment", /^(traitements?|ttt|tt|medications?|medicaments?)(\s+(habituels?|actuels?|a domicile|en cours|chroniques?|de fond|medicamenteux|de sortie|a la sortie|a l entree|d entree|personnels?))?$/],
   ["allergy", /^allergies?$|^al$|^intolerances?$/],
   ["habits", /^(habitudes|assuetudes|intoxications?|mode de vie|toxiques)$/],
   ["exam", /^(examen(\s+clinique|\s+physique)?|ec|clinique|parametres|constantes|signes vitaux|voies aeriennes)$/],
@@ -137,6 +142,41 @@ function phraseAt(textWords: string[], phrase: string[]): number {
   return -1;
 }
 const containsPhrase = (t: string[], p: string[]) => phraseAt(t, p) >= 0;
+/** « Il y a 10 ans », « à l'époque », « a reçu », « en aigu »… : what follows is the past. */
+const PAST_TREATMENT = /\b(il y a \d+ (ans?|mois)|a l.?epoque|autrefois|anciennement|dans le passe|jadis|en aigu|transitoire(ment)?|temporaire(ment)?|cures? (courtes? )?de|a recu|avait recu|ayant recu|a beneficie|avait beneficie|a ete (traitee?s?|mise? sous)|avait ete (traitee?s?|mise? sous)|precedemment|auparavant)\b/;
+/** « 6 mois », « pendant 10 jours » : a course ; not an interval (« 1x/6 mois », « tous les 3 mois »), an onset (« depuis 3 mois ») or a date to come (« dans 3 mois »). */
+function courseDaysIn(f: string): number | undefined {
+  for (const m of f.matchAll(/(\d+)\s*(jours?|j\b|semaines?|sem\b|mois)\b/g)) {
+    const before = f.slice(Math.max(0, (m.index ?? 0) - 14), m.index);
+    if (/(depuis|tous les|toutes les|chaque|\/|par|dans|d.ici|apres|a)\s*$/.test(before)) continue;
+    if (/j\b|jours?/.test(m[2]) && !/(pendant|durant|pour|sur|x)\s*$/.test(before) && !/jours/.test(m[2])) continue;
+    const n = Number(m[1]);
+    return /mois/.test(m[2]) ? n * 30 : /sem/.test(m[2]) ? n * 7 : n;
+  }
+  return undefined;
+}
+/**
+ * Was this treatment taken for an episode of the past rather than now? Outside the treatment section: a past marker,
+ * a course among the antecedents, or a past year when the drug is not said « sous » (« EP 2012 traitée par Sintrom » : past ;
+ * « AVC 2018 sous Asaflow » : now ; « depuis 2019 » : now). In the treatment section only a past marker or a span of
+ * years that has ended (« Sintrom 2012-2013 »). « X remplacé par Y » : X is past, Y is now.
+ */
+function pastTreatment(f: string, segWords: string[], at: number, section: string | undefined): boolean {
+  const inTreatmentSection = section === "treatment";
+  const swap = segWords.findIndex((w) => /^remplacee?s?$/.test(w));
+  if (swap >= 0 && segWords[swap + 1] === "par") return at < swap;
+  if (PAST_TREATMENT.test(f)) return true;
+  const year = new Date().getFullYear();
+  const ended = [...f.matchAll(/\b((?:19|20)\d{2})\s*(?:-|–|a|au)\s*((?:19|20)\d{2})\b/g)].some((m) => Number(m[2]) <= year - 1);
+  if (inTreatmentSection) return ended;
+  // A course written among the antecedents (« Phlébite, Xarelto 3 mois ») is over ; elsewhere (a letter, free text)
+  // its duration is kept and the reader decides from the date of the note
+  if (ended || (section === "history" && courseDaysIn(f) !== undefined)) return true;
+  const pastYear = [...f.matchAll(/\b((?:19|20)\d{2})\b/g)].some((m) => Number(m[1]) <= year - 1 && !/depuis\s*(?:le |l.annee |\w+ )?$/.test(f.slice(Math.max(0, (m.index ?? 0) - 22), m.index)));
+  const sous = segWords.slice(Math.max(0, at - 3), at).includes("sous");
+  const depuis = segWords.slice(0, at).includes("depuis");
+  return pastYear && !sous && !depuis;
+}
 /** A drug class said in a sentence (« sous insuline ») rather than a product. */
 const GENERIC_DRUG_WORDS = new Set(["insuline", "insulines", "heparine", "oxygene", "fer", "calcium", "potassium", "magnesium", "vitamine", "vitamines", "antibiotique", "antibiotiques", "corticoides", "morphine"]);
 
@@ -388,7 +428,7 @@ function labelTerms(label: string): string[] {
 }
 
 export function parseQuickEntry(text: string, catalogs: Cats): QuickEntryResult {
-  const result: QuickEntryResult = { conditions: [], negated: [], treatments: [], freeTreatments: [], allergies: [], substances: {}, values: [], exam: {}, surgicalHistory: [], history: [], unknown: [], ignored: [], document: false };
+  const result: QuickEntryResult = { conditions: [], negated: [], treatments: [], freeTreatments: [], pastTreatments: [], allergies: [], substances: {}, values: [], exam: {}, surgicalHistory: [], history: [], unknown: [], ignored: [], document: false };
   const all = fold(text);
 
   // --- Sections -------------------------------------------------------------------------
@@ -540,6 +580,12 @@ export function parseQuickEntry(text: string, catalogs: Cats): QuickEntryResult 
         taken.push([at, at + words(hit).length]);
         // Negated (« pas d'anticoagulant ») or past (« Xarelto arrêté ») treatments are left out.
         if (NEGATION.test(segWords.slice(Math.max(0, at - 4), at).join(" ")) || /\b(arrete|stoppe|interrompu|ancien traitement)\b/.test(f)) continue;
+        // Taken for an episode of the past (« EP 2012 traitée par Sintrom 6 mois ») : kept apart, not a treatment now
+        if (pastTreatment(f, segWords, at, line.section)) {
+          if (!result.pastTreatments.some((t) => t.id === m.id) && !result.treatments.some((t) => t.id === m.id)) result.pastTreatments.push({ id: m.id, name: m.name, from: segment });
+          matched = true;
+          continue;
+        }
         if (result.treatments.some((t) => t.id === m.id)) {
           matched = true;
           continue;
@@ -552,7 +598,9 @@ export function parseQuickEntry(text: string, catalogs: Cats): QuickEntryResult 
           dailyDoseMg = n ? Math.round(perTake * n * 100) / 100 : undefined;
           if (!n && line.section !== "treatment") dailyDoseMg = perTake;
         }
-        result.treatments.push({ id: m.id, atc: m.atc, name: m.name, components: m.components, dailyDoseMg, from: segment });
+        const courseDays = courseDaysIn(f);
+        result.treatments.push({ id: m.id, atc: m.atc, name: m.name, components: m.components, dailyDoseMg, from: segment, ...(courseDays ? { courseDays } : {}) });
+        result.pastTreatments = result.pastTreatments.filter((t) => t.id !== m.id);
         matched = true;
       }
       if (line.section === "treatment") {
@@ -690,6 +738,27 @@ export function selectAll(r: QuickEntryResult): QuickSelection {
   return keys;
 }
 
+/**
+ * Why the patient takes an anticoagulant or an antiplatelet, when the antecedents say it without doubt : mechanical
+ * valve, then AF (« FA / trouble du rythme » with an anticoagulant), then VTE ; a stent, then coronary disease, stroke,
+ * arteriopathy. Nothing when none applies (primary prevention is never guessed).
+ */
+export function inferIndication(atc: string | undefined, conditions: { id: string; from?: string }[]): Indication | undefined {
+  const has = (...ids: string[]) => conditions.some((c) => ids.includes(c.id));
+  if (/^B01A[AEF]/.test(atc ?? "")) {
+    if (has("mechanical_valve")) return "mechanical_valve";
+    if (has("arrhythmia")) return "af";
+    if (has("vte")) return "vte";
+  }
+  if (/^B01AC/.test(atc ?? "")) {
+    if (has("coronary_stent")) return "coronary_stent";
+    if (has("coronary", "recent_mi", "stable_angina", "cabg")) return "secondary_prevention_coronary";
+    if (has("stroke", "tia")) return "secondary_prevention_stroke";
+    if (has("pad")) return "peripheral_arterial_disease";
+  }
+  return undefined;
+}
+
 /** Adds what was recognised (and kept) to the consultation — an answer already given is never overwritten. */
 export function applyQuickEntry(c: ConsultationState, r: QuickEntryResult, sel: QuickSelection = selectAll(r)): ConsultationState {
   const conditions = { ...c.conditions };
@@ -700,7 +769,9 @@ export function applyQuickEntry(c: ConsultationState, r: QuickEntryResult, sel: 
 
   const treatments = [...c.treatments];
   for (const t of r.treatments.filter((x) => sel.has(`t:${x.id}`))) {
-    if (!treatments.some((x) => (x.catalogId ?? x.atc) === t.id || (t.atc && x.atc === t.atc))) treatments.push({ id: crypto.randomUUID(), atc: t.atc, name: t.name, catalogId: t.id, dailyDoseMg: t.dailyDoseMg, ...(t.components?.length ? { components: t.components } : {}) });
+    if (treatments.some((x) => (x.catalogId ?? x.atc) === t.id || (t.atc && x.atc === t.atc))) continue;
+    const indication = inferIndication(t.atc, r.conditions.filter((x) => sel.has(`c:${x.id}`)));
+    treatments.push({ id: crypto.randomUUID(), atc: t.atc, name: t.name, catalogId: t.id, dailyDoseMg: t.dailyDoseMg, ...(t.components?.length ? { components: t.components } : {}), ...(indication ? { indication } : {}) });
   }
   r.freeTreatments.forEach((name, i) => {
     if (sel.has(`ft:${i}`) && !treatments.some((x) => fold(x.name) === fold(name))) treatments.push({ id: crypto.randomUUID(), atc: "", name });

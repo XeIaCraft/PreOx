@@ -232,7 +232,7 @@ export function QuickEntryPanel({ value, onChange, onClose }: { value: Consultat
               </Pick>
             </Group>
           )}
-          {(r.treatments.length > 0 || r.freeTreatments.length > 0) && (
+          {(r.treatments.length > 0 || r.freeTreatments.length > 0 || r.pastTreatments.length > 0) && (
             <Group title="Traitements">
               {r.treatments.map((t) => (
                 <Pick key={t.id} on={on(`t:${t.id}`)} onToggle={() => toggle(`t:${t.id}`)}>
@@ -245,6 +245,11 @@ export function QuickEntryPanel({ value, onChange, onClose }: { value: Consultat
                   {t} (non reconnu)
                 </Pick>
               ))}
+              {r.pastTreatments.length > 0 && (
+                <p className="w-full text-xs text-muted-foreground" title={r.pastTreatments.map((t) => t.from).join("\n")}>
+                  Pris pour un épisode passé, non repris : {r.pastTreatments.map((t) => t.name).join(", ")}
+                </p>
+              )}
             </Group>
           )}
           {(r.allergies.length > 0 || r.noKnownAllergy) && (
