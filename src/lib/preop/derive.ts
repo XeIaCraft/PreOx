@@ -58,6 +58,19 @@ export function deduceConditions(c: ConsultationState, catalogs: Pick<Catalogs, 
       add(fromIndication, `${t.name} (indication)`, months !== undefined && months < 3 && (fromIndication === "coronary" || fromIndication === "stroke") ? { recent: true } : {});
     }
   }
+  // A treatment with another indication the patient has: an SGLT2 inhibitor in heart failure or chronic kidney
+  // disease, an inhaled bronchodilator in COPD, a thyroid hormone when the thyroid disease is named.
+  const named = (code: ConditionCode) => !!c.conditions[code]?.present;
+  const known = (code: ConditionCode) => named(code) || out.some((d) => d.code === code);
+  const onlyFrom = (code: ConditionCode, test: (t: ConsultationState["treatments"][number]) => boolean) => {
+    const causes = c.treatments.filter((t) => medicationOf(t, catalogs.medications)?.implies === code || classesOf(t, catalogs).some((k) => k.implies === code));
+    return causes.length > 0 && causes.every(test);
+  };
+  const atcOf = (t: ConsultationState["treatments"][number]) => [t.atc, ...(medicationOf(t, catalogs.medications)?.components ?? [])].filter(Boolean).join(" ");
+  const drop = (code: ConditionCode) => { const i = out.findIndex((d) => d.code === code); if (i >= 0) out.splice(i, 1); };
+  if ((known("heart_failure") || known("ckd") || known("dialysis")) && onlyFrom("diabetes_oral", (t) => /\bA10BK/.test(atcOf(t)))) drop("diabetes_oral");
+  if (named("copd")) drop("asthma");
+  if (["hypothyroidism", "hyperthyroidism", "goitre"].some((k) => named(k as ConditionCode))) drop("thyroid");
   // Insulin makes "diabetes without insulin" redundant.
   if (out.some((d) => d.code === "diabetes_insulin")) {
     const i = out.findIndex((d) => d.code === "diabetes_oral");

@@ -31,6 +31,8 @@ export interface QuickTreatment {
   components?: string[];
   dailyDoseMg?: number;
   from: string;
+  /** Read from a brand written with one letter off (« Nexium » → ésoméprazole) : to check. */
+  approximate?: boolean;
 }
 
 export interface QuickAllergy {
@@ -110,6 +112,8 @@ const SECTION_WORDS: [Section, RegExp][] = [
   ["indication", /^(hdm|histoire( de la maladie)?|anamnese|indication( operatoire)?|motif( de (la )?(consultation|l intervention|l hospitalisation))?)$/],
   ["surgery", /^(intervention(\s+prevue|\s+programmee)?|chirurgie(\s+prevue|\s+programmee)?|objet|acte(\s+prevu)?|operation(\s+prevue)?)$/],
   ["conclusion", /^(conclusion|synthese|evaluation|avis|proposition|anesthesie(\s+proposee|\s+prevue)?|plan)$/],
+  // Any other rubric of a letter ends the section before it: « Échocardiographie : … » after « Traitement : » is not a treatment.
+  ["other", /^(echo(cardio(graphie)?)?( cardiaque)?|ett|eto|ecg|electrocardiogramme|holter|efr|epreuves? fonctionnelles? respiratoires|spirometrie|polysomnographie|polygraphie( ventilatoire)?|scintigraphie|coronarographie|epreuve d effort|test d effort|rx( thorax)?|radio(graphie)?( du thorax)?|scanner|ct|irm|evolution|discussion|diagnostics?( de sortie| principal| retenus?| final)?|motif d admission|suivi|hospitalisation|examens? complementaires?|imagerie|description|commentaires?|remarques?|resultats?)$/],
 ];
 
 /** « Antécédents : HTA » → section + rest of the line; a heading alone on its line too. */
@@ -133,6 +137,8 @@ function phraseAt(textWords: string[], phrase: string[]): number {
   return -1;
 }
 const containsPhrase = (t: string[], p: string[]) => phraseAt(t, p) >= 0;
+/** A drug class said in a sentence (« sous insuline ») rather than a product. */
+const GENERIC_DRUG_WORDS = new Set(["insuline", "insulines", "heparine", "oxygene", "fer", "calcium", "potassium", "magnesium", "vitamine", "vitamines", "antibiotique", "antibiotiques", "corticoides", "morphine"]);
 
 /** Short keywords (IC, EP, ID…) are too ambiguous in running text unless written in capitals. */
 function keywordAt(segment: string, segWords: string[], keyword: string): number {
@@ -156,6 +162,44 @@ const QUALIFIER_WORDS: [Qualifier, RegExp][] = [
 
 /** « pas de », « absence de », « sans », « nie », « ni » just before the keyword, in the same clause. */
 const NEGATION = /\b(pas d[e']?|pas de notion d[e']?|absence d[e']?|sans|ni|nie|aucun(e)?|negatif|exclu(e)?|jamais eu d[e']?)\s*$/;
+/** A question answered after it: « Schizophrénie ? non », « Diabète : non », « Asthme : nég. ». */
+const NEGATED_ANSWER = /(?:\?|:)\s*(?:non|neg(?:atif|ative)?|0|absent(?:e)?)\s*\.?$/;
+/** Not done yet: « TAVI prévue », « greffe rénale en attente », « pacemaker à discuter ». */
+const PLANNED_SEGMENT = /\b(prevue?s?|programmee?s?|en attente|a prevoir|envisagee?s?|a discuter|a programmer|proposee?s?|candidate? a|en vue d|bilan pre ?greffe|sur liste)\b/;
+/** Antecedents that are a procedure or a device: not one the patient has yet when it is only planned. */
+const PROCEDURE_CONDITIONS = new Set([
+  "bioprosthetic_valve", "mechanical_valve", "kidney_transplant", "transplant", "heart_transplant", "cabg", "coronary_stent", "pacemaker", "lvad",
+  "stoma", "bariatric_history", "central_line", "joint_prosthesis", "tracheostomy", "vp_shunt", "asplenia", "dialysis",
+]);
+/** Same words, another disease: « hypertension artérielle pulmonaire » or « hypertension portale » is not HTA. */
+const NOT_THIS: Record<string, RegExp> = {
+  hypertension: /\bhypertension (arterielle )?(pulmonaire|portale|intracranienne|intra cranienne|oculaire|intraoculaire)\b|\bhtap\b|\bhtic\b/,
+};
+/** « Chimiothérapie récente » is not a chemotherapy finished years ago. */
+function oldTreatment(f: string): boolean {
+  if (/\b(terminee?|finie?|achevee?|ancienne?|en remission|il y a \d+ ans|dans l enfance|remonte a)\b/.test(f)) return true;
+  const years = [...f.matchAll(/\b(19|20)\d{2}\b/g)].map((m) => Number(m[0]));
+  return years.length > 0 && Math.max(...years) <= new Date().getFullYear() - 2;
+}
+const RECENT_ONLY = new Set(["chemotherapy"]);
+
+/** Damerau-Levenshtein distance, capped (brand names misspelt: « Nexium » for « Nexiam »). */
+function distance(a: string, b: string, cap = 2): number {
+  if (Math.abs(a.length - b.length) > cap) return cap + 1;
+  const d: number[][] = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    let best = cap + 1;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      best = Math.min(best, d[i][j]);
+    }
+    if (best > cap) return cap + 1;
+  }
+  return d[a.length][b.length];
+}
 const FAMILY = /\b(mere|pere|frere|soeur|fils|fille|grand[- ]?(pere|mere)|oncle|tante|cousin|familia(l|ux)|dans la famille)\b/;
 
 /** Clauses: split on , ; « et » « + » and sentence ends — but not inside parentheses nor in a decimal (« 7,8 % »). */
@@ -374,11 +418,11 @@ export function parseQuickEntry(text: string, catalogs: Cats): QuickEntryResult 
   result.exam = readExam(text);
 
   let tobacco: TobaccoStatus | undefined;
-  if (/(ancien(ne)?|ex)[- ]?fumeu|sevre(e)? du tabac|arret du tabac|a arrete de fumer|tabagisme (sevre|ancien)/.test(all)) tobacco = "former";
+  if (/(ancien(ne)?|ex)[- ]?(fumeu|tabagi)|sevre(e)? du tabac|tabac sevre|arret du tabac|a arrete de fumer|tabagisme (sevre|ancien)/.test(all)) tobacco = "former";
   else if (/non[- ]?fumeu|ne fume pas|jamais fume|pas de tabac|tabac\s*:?\s*(0|non|neant)/.test(all)) tobacco = "never";
   else if (/\bfumeu|\btabac\b|\bfume\b|\bcigarette|tabagisme (actif|actuel)/.test(all)) tobacco = "current";
   if (tobacco) result.substances.tobacco = tobacco;
-  const pa = all.match(/(\d+(?:[.,]\d+)?)\s*(?:pa\b|paquets?[- ]?ann)/);
+  const pa = all.match(/(\d+(?:[.,]\d+)?)\s*(?:u?pa\b|p\.?a\.?(?=\s|$|[,;)])|paquets?[- ]?ann)/);
   if (pa) result.substances.packYears = num(pa[1]);
   const alcohol = all.match(/(\d+(?:[.,]\d+)?)\s*(?:u\b|unites?|verres?|bieres?|verres? de vin)\s*(?:\/|par\s+)?\s*(j\b|jour|sem|semaine)/);
   if (alcohol) result.substances.alcoholUnitsPerWeek = num(alcohol[1]) * (alcohol[2].startsWith("j") ? 7 : 1);
@@ -434,7 +478,7 @@ export function parseQuickEntry(text: string, catalogs: Cats): QuickEntryResult 
     // The history of the illness goes to the intervention; its words still count (« masse rénale » → cancer).
     if (line.section === "indication" && line.text.trim()) result.indication = [result.indication, line.text.trim()].filter(Boolean).join(" ");
     const inSurgical = line.section === "surgical";
-    if (line.section === "allergy" && /\b(aucune|pas d|neant|nka|0)\b|^non\b/.test(fold(line.text))) {
+    if (line.section === "allergy" && (/\b(aucune|pas d|neant|nka|ras|0)\b|^non\b|^n\.?\s?c\.?$|^inconnue?s?$|^non connue?s?$/.test(fold(line.text).trim()) || /^[\s/\\.\-–—?]*$/.test(line.text))) {
       result.noKnownAllergy = true;
       continue;
     }
@@ -453,16 +497,20 @@ export function parseQuickEntry(text: string, catalogs: Cats): QuickEntryResult 
       allergyContext = !!allergyMatch;
       if (allergyMatch) {
         const rest = allergyMatch[1].trim();
-        if (/^(aucune|pas d|neant|non|0)\b/.test(rest) || /pas d'allergie|aucune allergie|allergie\s*:\s*(0|non|neant)/.test(f)) {
+        if (/^(aucune|pas d|neant|non|nka|ras|0)\b|^n\.?\s?c\.?$|^[\s/\\.\-–—?]*$/.test(rest) || /pas d'allergie|aucune allergie|allergie\s*:\s*(0|non|neant)/.test(f)) {
           result.noKnownAllergy = true;
           continue;
         }
-        const reaction = segment.match(/\(([^)]{3,60})\)/)?.[1];
         const restWords = words(rest);
         const found = catalogs.allergens.filter((a) => [a.label, ...a.keywords].some((k) => fold(k).length >= 3 && containsPhrase(restWords, words(k))));
+        const inBrackets = segment.match(/\(([^)]{2,60})\)/)?.[1];
+        const namesAllergen = (t: string) => catalogs.allergens.some((a) => [a.label, ...a.keywords].some((k) => fold(k).length >= 2 && containsPhrase(words(t), words(k))));
+        const afterColon = segment.replace(/\([^)]*\)/g, "").match(/[:–—]\s*([^:]{3,60})$/)?.[1]?.trim();
+        // « (PCI) », « (AINS) » : an abbreviation of the allergen, not the reaction
+        const reaction = inBrackets && inBrackets.length >= 3 && !/^[A-Z0-9 .-]{2,6}$/.test(inBrackets.trim()) && !namesAllergen(inBrackets) ? inBrackets : afterColon && !namesAllergen(afterColon) ? afterColon : undefined;
         for (const a of found) if (!result.allergies.some((x) => x.allergenId === a.id)) result.allergies.push({ allergenId: a.id, label: a.label, reaction, from: segment });
         if (!found.length && rest) {
-          const label = segment.replace(/\([^)]*\)/g, "").replace(/^.*?allergi\w*\s*(?:aux\s|au\s|à la\s|à l'|à\s)?\s*/i, "").replace(/^(?:aux|au|à la|à l'|à)\s+/i, "").trim() || rest;
+          const label = segment.replace(/\([^)]*\)/g, "").replace(/^.*?allergi\w*\s*(?:aux\s|au\s|à la\s|à l'|à\s)?\s*/i, "").replace(/^(?:aux|au|à la|à l'|à)\s+/i, "").replace(/\s*[:–—]\s*[^:]*$/, "").trim() || rest;
           result.allergies.push({ label, reaction, from: segment });
         }
         continue;
@@ -472,15 +520,25 @@ export function parseQuickEntry(text: string, catalogs: Cats): QuickEntryResult 
       // « Buprénorphine (substitution) » is dictated « buprénorphine » and
       // « Colécalciférol (vitamine D) » « vitamine D »; a phrase counts once,
       // for the first treatment it names.
-      const hits = new Set<string>();
+      // Candidates first: the product named by the most words wins (« Prolopa 125 » is one product, not two), an
+      // ATC-coded substance before a CBIP-only entry of the same brand; the words of a product are not read again.
+      const candidates: { m: (typeof catalogs.medications)[number]; hit: string; at: number; len: number }[] = [];
       for (const m of catalogs.medications) {
         const names = [m.name, ...labelTerms(m.name), ...(m.brands ?? [])].filter((n) => fold(n).length >= 4);
-        const hit = names.find((n) => containsPhrase(segWords, words(n)));
+        let at = -1;
+        const hit = names.find((n) => (at = phraseAt(segWords, words(n))) >= 0);
         if (!hit) continue;
-        if (hits.has(fold(hit)) && !result.treatments.some((t) => t.id === m.id)) continue;
-        hits.add(fold(hit));
+        // Outside a treatment section, « sous insuline » or « pompe à insuline » names no product.
+        if (line.section !== "treatment" && words(hit).length === 1 && GENERIC_DRUG_WORDS.has(fold(hit))) continue;
+        // « Prolopa 125 » : the dosage is not more of the name
+        candidates.push({ m, hit, at, len: words(hit).filter((w) => !/^\d/.test(w)).length });
+      }
+      candidates.sort((a, b) => b.len - a.len || Number(!!b.m.atc) - Number(!!a.m.atc));
+      const taken: [number, number][] = [];
+      for (const { m, hit, at, len } of candidates) {
+        if (taken.some(([s, e]) => at < e && at + Math.max(1, len) > s) && !result.treatments.some((t) => t.id === m.id)) continue;
+        taken.push([at, at + words(hit).length]);
         // Negated (« pas d'anticoagulant ») or past (« Xarelto arrêté ») treatments are left out.
-        const at = phraseAt(segWords, words(hit));
         if (NEGATION.test(segWords.slice(Math.max(0, at - 4), at).join(" ")) || /\b(arrete|stoppe|interrompu|ancien traitement)\b/.test(f)) continue;
         if (result.treatments.some((t) => t.id === m.id)) {
           matched = true;
@@ -498,6 +556,29 @@ export function parseQuickEntry(text: string, catalogs: Cats): QuickEntryResult 
         matched = true;
       }
       if (line.section === "treatment") {
+        // A brand misspelt or written abroad (« Nexium » for « Nexiam », « Sipralex » for « Sipralexa ») : the only
+        // brand at one letter of the first word, or that this word begins (two letters missing at most).
+        const first = segWords[0] ?? "";
+        if (!matched && first.length >= 6 && /^[a-z]+$/.test(first)) {
+          const near = new Map<string, (typeof catalogs.medications)[number]>();
+          for (const m of catalogs.medications) {
+            for (const n of [m.name, ...(m.brands ?? [])]) {
+              const w = words(n)[0] ?? "";
+              if (w.length < 6 || w === first) continue;
+              if (distance(first, w, 1) <= 1 || (w.startsWith(first) && w.length - first.length <= 2) || (first.startsWith(w) && first.length - w.length <= 1)) near.set(m.atc || m.id, m);
+            }
+          }
+          // « Bisoprolo » : le bisoprolol seul plutôt que ses associations
+          const seuls = [...near.values()].filter((m) => !/[+/]/.test(m.name));
+          if (near.size === 1 || seuls.length === 1) {
+            const m = near.size === 1 ? [...near.values()][0] : seuls[0];
+            const dose = f.match(/(\d+(?:[.,]\d+)?)\s*(mg|g)\b/);
+            const n = timesPerDay(f);
+            const perTake = dose ? num(dose[1]) * (dose[2] === "g" ? 1000 : 1) : undefined;
+            result.treatments.push({ id: m.id, atc: m.atc, name: m.name, components: m.components, dailyDoseMg: perTake && n ? Math.round(perTake * n * 100) / 100 : undefined, from: segment, approximate: true });
+            matched = true;
+          }
+        }
         if (!matched && segment.length > 2 && !/^(pas de|aucun|neant|0)\b/.test(f)) result.freeTreatments.push(segment);
         continue;
       }
@@ -505,12 +586,15 @@ export function parseQuickEntry(text: string, catalogs: Cats): QuickEntryResult 
       // Antecedents: catalogue labels and synonyms, with their qualifiers; negated and family ones apart.
       // The planned intervention is not a past one (« mastectomie prévue » is not an antecedent of mastectomy).
       const plannedLine = line === planned || line.section === "surgery" || /\b(prevue?|programmee?|en vue d|candidat a)\b/.test(fold(line.text));
+      const plannedSegment = PLANNED_SEGMENT.test(f);
+      const answeredNo = NEGATED_ANSWER.test(f);
       for (const c of catalogs.conditions) {
         if (plannedLine && c.system === "surgical") continue;
         let at = -1;
         const hit = [...labelTerms(c.label), ...(c.keywords ?? [])].find((k) => (at = keywordAt(segment, segWords, k)) >= 0);
         if (!hit) continue;
         matched = true;
+        if ((plannedSegment && PROCEDURE_CONDITIONS.has(c.id)) || NOT_THIS[c.id]?.test(f) || (RECENT_ONLY.has(c.id) && oldTreatment(f))) continue;
         const before = segWords.slice(Math.max(0, at - 5), at).join(" ");
         const family = FAMILY.test(f) && c.id !== "malignant_hyperthermia";
         if (family) {
@@ -529,7 +613,7 @@ export function parseQuickEntry(text: string, catalogs: Cats): QuickEntryResult 
           if (opt) details[d.id] = opt.code;
         }
         const entry = { id: c.id, label: c.label, qualifiers, from: segment, ...(Object.keys(details).length ? { details } : {}) };
-        if (NEGATION.test(before + " ")) {
+        if (NEGATION.test(before + " ") || answeredNo) {
           if (!result.negated.some((x) => x.id === c.id) && !result.conditions.some((x) => x.id === c.id)) result.negated.push(entry);
         } else if (!result.conditions.some((x) => x.id === c.id)) {
           result.conditions.push(entry);
@@ -550,6 +634,8 @@ export function parseQuickEntry(text: string, catalogs: Cats): QuickEntryResult 
     }
   }
 
+  // « Insuffisance rénale terminale en hémodialyse » : not the « terminale, non dialysée » of the IRC.
+  if (result.conditions.some((c) => c.id === "dialysis")) result.conditions = result.conditions.map((c) => (c.id === "ckd" ? { ...c, qualifiers: c.qualifiers.filter((q) => q !== "severe") } : c));
   // « Diabète insulinotraité » also reads as « diabète »: keep the more specific one.
   if (result.conditions.some((c) => c.id === "diabetes_insulin")) result.conditions = result.conditions.filter((c) => c.id !== "diabetes_oral");
   // Anaesthetic history said in the surgical history (« NVPO », « intubation difficile ») counts.
