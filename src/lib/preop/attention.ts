@@ -1073,7 +1073,8 @@ export function attentionPoints(c: ConsultationState, scores: ConsultationScores
       if (ci.length)
         add({ id: "laparoscopy-ci", level: ci[0].includes("absolue") ? "high" : "medium", title: "Cœlioscopie : contre-indication", detail: "Pneumopéritoine (PIA ≤ 12–15 mmHg) : baisse du retour veineux et du débit, hypercapnie, hausse de la PIC ; Trendelenburg. L'hypertension intracrânienne est une contre-indication absolue ; insuffisance cardiaque, insuffisance rénale, FOP, hypovolémie et dérivation ventriculopéritonéale sont relatives.", why: ci.join(" ; "), source: CH(30, "laparoscopie") });
     }
-    if (c.surgery.incision === "upper_abdominal" || /laparotom|hepatectom|whipple|duodenopancreat|gastrectom|oesophagectom|œsophagectom/.test(name)) {
+    // Incision sus-ombilicale du catalogue, sauf par cœlioscopie (« Cholécystectomie cœlioscopique » n'est pas une laparotomie)
+    if ((c.surgery.incision === "upper_abdominal" && !/coelioscop|cœlioscop|laparoscop|robot/.test(name)) || /laparotom|hepatectom|whipple|duodenopancreat|gastrectom|oesophagectom|œsophagectom/.test(name)) {
       const liver = /hepatectom/.test(name);
       const oeso = /oesophagectom|œsophagectom/.test(name);
       const rate = oeso ? [2, 3] : [2, 6];
@@ -1175,7 +1176,7 @@ export function attentionPoints(c: ConsultationState, scores: ConsultationScores
         ? { title: "Résection endoscopique de vessie", text: "Rachianesthésie au-dessus de T10 ; bloc obturateur si la tumeur est sur la paroi latérale (adduction brutale de la cuisse)." }
         : /prostatectomie/.test(name) && /robot|coelio|cœlio|laparoscop/.test(name)
           ? { title: "Prostatectomie robotique", text: "Trendelenburg à 30° prolongé : œdème des voies aériennes (test de fuite), plexus brachial, yeux (neuropathie optique) ; cœlioscopie longue." }
-          : /cystectomie/.test(name)
+          : /(^|[^a-z])cystectomie|cystoprostatectomie/.test(name)
             ? { title: "Cystectomie", text: "4–6 h, pertes sanguines importantes : cathéter artériel, voie centrale ; péridurale démarrée après la dérivation urinaire (le bloc sympathique contracte l'intestin) ; acidose hyperchlorémique possible." }
             : /transplantation renale|greffe renale/.test(name)
               ? { title: "Transplantation rénale", text: "Kaliémie < 5,5 mmol/l ; cisatracurium ou rocuronium ; voie centrale ; mannitol après les anastomoses ; pas de ponction ni de brassard sur une fistule." }
