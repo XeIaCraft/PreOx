@@ -86,7 +86,8 @@ export function buildMedicationList(curated: Medication[] = MEDICATIONS): CbipMe
       const x = extra.get(known.atc) ?? { brands: new Set<string>(), pages: {} };
       brands.forEach((b) => x.brands.add(b));
       // The CBIP name is dictated too (« alendronate » for « acide alendronique »).
-      if (parts.length === 1 && fold(parts[0]) !== fold(known.name)) x.brands.add(parts[0]);
+      // Not a class word, though (« insuline » for « insuline humaine rapide » would read every « sous insuline »).
+      if (parts.length === 1 && fold(parts[0]) !== fold(known.name) && !fold(known.name).startsWith(`${fold(parts[0])} `)) x.brands.add(parts[0]);
       Object.assign(x.pages, pages);
       x.chapter ??= e.h;
       extra.set(known.atc, x);

@@ -64,7 +64,7 @@ export const DEFAULT_CONDITIONS: ConditionItem[] = [
     id: "pulmonary_hypertension",
     label: "Hypertension pulmonaire",
     system: "cardio",
-    keywords: ["HTAP"],
+    keywords: ["HTAP", "hypertension artérielle pulmonaire", "hypertension pulmonaire", "HTP"],
     qualifiers: { severe: "sévère" },
     asa: 3,
     asaIf: { severe: 4 },
@@ -156,7 +156,7 @@ export const DEFAULT_CONDITIONS: ConditionItem[] = [
   c({ id: "malnutrition", label: "Dénutrition", system: "endo", keywords: ["dénutri", "amaigrissement", "perte de poids", "cachexie"], asa: 2, attention: { level: "medium", text: "Prise en charge nutritionnelle préopératoire (ESPEN) ; risque de syndrome de renutrition." } }),
 
   // --- Rénal ------------------------------------------------------------------------
-  c({ id: "ckd", label: "Insuffisance rénale chronique", system: "renal", keywords: ["IRC", "MRC", "néphropathie"], qualifiers: { severe: "terminale, non dialysée" }, asa: 2, asaIf: { severe: 4 }, attention: { level: "medium", text: "Adapter les posologies à la clairance ; éviter les néphrotoxiques." } }),
+  c({ id: "ckd", label: "Insuffisance rénale chronique", system: "renal", keywords: ["IRC", "MRC", "néphropathie", "insuffisance rénale terminale", "IRT", "maladie rénale chronique", "insuffisance rénale sévère", "insuffisance rénale modérée", "insuffisance rénale stade"], qualifiers: { severe: "terminale, non dialysée" }, asa: 2, asaIf: { severe: 4 }, attention: { level: "medium", text: "Adapter les posologies à la clairance ; éviter les néphrotoxiques." } }),
   c({ id: "dialysis", label: "Dialyse", system: "renal", keywords: ["hémodialyse", "dialyse péritonéale", "FAV"], asa: 3, attention: { level: "medium", text: "Séance la veille, kaliémie du jour, bras de la fistule protégé (ni brassard ni perfusion).", material: ["Protéger le bras de la fistule"] } }),
   c({ id: "kidney_transplant", label: "Greffe rénale", system: "renal", keywords: ["greffé rénal", "greffée rénale", "greffe de rein", "transplantation rénale", "transplanté rénal"], asa: 3, attention: { level: "medium", text: "Immunosuppresseurs poursuivis ; protéger le greffon (volémie, néphrotoxiques)." } }),
 
@@ -208,7 +208,7 @@ export const DEFAULT_CONDITIONS: ConditionItem[] = [
   c({ id: "depression", label: "Dépression", system: "psy", keywords: ["syndrome dépressif"], asa: 2, attention: { level: "info", text: "Traitement poursuivi ; interactions à vérifier (ISRS, IMAO)." } }),
   c({ id: "bipolar", label: "Trouble bipolaire", system: "psy", keywords: ["bipolaire", "psychose maniaco-dépressive"], asa: 2, attention: { level: "info", text: "Lithium : natrémie et fonction rénale." } }),
   c({ id: "psychosis", label: "Schizophrénie / psychose", system: "psy", keywords: ["schizophrénie"], asa: 2, attention: { level: "info", text: "Antipsychotiques poursuivis ; QT." } }),
-  c({ id: "anxiety", label: "Anxiété importante", system: "psy", keywords: ["phobie", "angoisse"], attention: { level: "info", text: "Prémédication et information à discuter." } }),
+  c({ id: "anxiety", label: "Anxiété importante", system: "psy", keywords: ["phobie", "angoisse", "anxiété", "trouble anxieux", "syndrome anxieux", "anxiété généralisée", "attaques de panique", "trouble panique"], attention: { level: "info", text: "Prémédication et information à discuter." } }),
 
   c({ id: "eating_disorder", label: "Anorexie mentale / trouble alimentaire", system: "psy", keywords: ["anorexie", "boulimie", "TCA"], asa: 2, attention: { level: "medium", text: "Électrolytes (K, Mg, P), QT, hypoglycémie, risque de renutrition ; hypothermie." } }),
   c({ id: "autism", label: "Autisme / handicap mental", system: "psy", keywords: ["TSA", "autiste", "déficience intellectuelle", "handicap mental"], attention: { level: "medium", text: "Prémédication et accueil adaptés (premier du programme, accompagnant, environnement calme) ; plan avec les proches." } }),

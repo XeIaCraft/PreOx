@@ -1,0 +1,105 @@
+import { describe, expect, it } from "vitest";
+import { parseQuickEntry } from "./quick-entry";
+import { deduceConditions } from "./derive";
+import { emptyConsultation, type ConsultationState } from "./dossier";
+import { DEFAULT_CATALOGS } from "./catalog-defaults";
+
+// Formulations relevées dans des consultations d'anesthésie (données fictives)
+const lire = (t: string) => parseQuickEntry(t, DEFAULT_CATALOGS);
+const ids = (t: string) => lire(t).conditions.map((c) => c.id);
+const noms = (t: string) => lire(t).treatments.map((x) => x.name);
+
+describe("saisie libre : ce qui n'est pas (encore) un antécédent", () => {
+  it("leaves a planned procedure out, keeps the disease of the same line", () => {
+    expect(ids("Antécédents\nRétrécissement aortique serré, TAVI prévue\nInsuffisance rénale terminale, greffe rénale en attente")).toEqual(["aortic_stenosis", "ckd"]);
+    expect(ids("Antécédents\nGreffe rénale 2015\nPacemaker à discuter")).toEqual(["kidney_transplant"]);
+  });
+  it("reads a question answered no as a negation", () => {
+    const r = lire("Antécédents\nSchizophrénie ? non\nDiabète : non\nAsthme");
+    expect(r.conditions.map((c) => c.id)).toEqual(["asthma"]);
+    expect(r.negated.map((c) => c.id)).toEqual(["psychosis", "diabetes_oral"]);
+  });
+  it("tells pulmonary or portal hypertension from HTA", () => {
+    expect(ids("Antécédents\nHypertension artérielle pulmonaire")).toEqual(["pulmonary_hypertension"]);
+    expect(ids("Antécédents\nCirrhose avec hypertension portale")).not.toContain("hypertension");
+    expect(ids("Antécédents\nHypertension artérielle")).toEqual(["hypertension"]);
+  });
+  it("doesn't call a chemotherapy finished years ago recent", () => {
+    expect(ids("Antécédents\nNéoplasie mammaire 2015, chimiothérapie terminée")).toEqual(["cancer"]);
+    expect(ids("Antécédents\nLymphome, chimiothérapie en 2012")).not.toContain("chemotherapy");
+    expect(ids("Antécédents\nNéoplasie du côlon sous chimiothérapie")).toContain("chemotherapy");
+  });
+});
+
+describe("saisie libre : ce qui était manqué", () => {
+  it("knows a coronary stent by its artery", () => {
+    expect(ids("Antécédents\nCardiopathie ischémique, stent IVA 03/2025")).toEqual(["coronary", "coronary_stent"]);
+    expect(ids("Antécédents\nstent coronaire actif")).toContain("coronary_stent");
+  });
+  it("knows anxiety written alone", () => {
+    expect(ids("ATCD:\nAnxiété\nTrouble anxieux généralisé")).toEqual(["anxiety"]);
+  });
+  it("reads a brand misspelt or written abroad, marked approximate", () => {
+    const r = lire("Traitement\nNexium 20 mg\nSipralex 10 mg\nPantomed 40 mg");
+    expect(r.treatments.map((t) => [t.name, !!t.approximate])).toEqual([["Ésoméprazole", true], ["Escitalopram", true], ["Pantoprazole", false]]);
+    expect(r.freeTreatments).toEqual([]);
+    // La substance seule plutôt que ses associations (bisoprolol, pas bisoprolol + hydrochlorothiazide)
+    expect(lire("Traitement\nBisoprolo 5 mg\nAtorvastatin 20").treatments.map((t) => [t.name, !!t.approximate])).toEqual([["Bisoprolol", true], ["Atorvastatine", true]]);
+    // Pas de rapprochement hasardeux : un mot sans voisin unique reste libre
+    expect(lire("Traitement\nKinésithérapie 2x/sem").treatments).toEqual([]);
+  });
+  it("counts a product once, the ATC-coded one", () => {
+    const r = lire("Traitement\nProlopa 125 mg 3x/j");
+    expect(r.treatments.map((t) => [t.name, t.atc])).toEqual([["Lévodopa + inhibiteur de la décarboxylase", "N04BA02"]]);
+  });
+  it("doesn't take « sous insuline » for a product", () => {
+    expect(noms("Antécédents\nDiabète de type 1 sous pompe à insuline\nTraitement\nNovorapid pompe")).toEqual(["Insuline asparte"]);
+  });
+});
+
+describe("saisie libre : rubriques d'un courrier", () => {
+  it("ends the treatment section at the next rubric of the letter", () => {
+    const r = lire("Traitement actuel :\nEliquis 5 mg 2x/j, Emconcor 2,5 mg\nÉchocardiographie : FEVG 45 %, insuffisance mitrale modérée\nECG : FA 78/min");
+    expect(r.treatments.map((t) => t.name)).toEqual(["Apixaban", "Bisoprolol"]);
+    expect(r.conditions.map((c) => c.id)).toContain("valve");
+    expect(r.freeTreatments).toEqual([]);
+  });
+});
+
+describe("saisie libre : habitudes", () => {
+  it("reads pack-years written UPA", () => {
+    expect(lire("Antécédents : BPCO (ex-tabagique 45 UPA, sevré 2015)").substances).toMatchObject({ tobacco: "former", packYears: 45 });
+  });
+});
+
+describe("saisie libre : allergies", () => {
+  it("reads « nc », « / » and « - » as no allergy", () => {
+    for (const a of ["nc", "/", "-", "RAS", "NKA"]) {
+      const r = lire(`Allergies\n${a}`);
+      expect([r.noKnownAllergy, r.allergies.length], a).toEqual([true, 0]);
+    }
+  });
+  it("keeps the reaction, not the abbreviation of the allergen", () => {
+    expect(lire("Allergies\nIode (PCI) : rash").allergies).toMatchObject([{ allergenId: expect.any(String), reaction: "rash" }]);
+    expect(lire("Allergies : pénicilline (urticaire)").allergies).toMatchObject([{ allergenId: "betalactams", reaction: "urticaire" }]);
+  });
+});
+
+describe("déductions tirées des traitements, selon le contexte", () => {
+  const avec = (conditions: ConsultationState["conditions"], treatments: { atc: string; name: string }[]): ConsultationState => ({
+    ...emptyConsultation(), conditions, treatments: treatments.map((t, i) => ({ id: `t${i}`, ...t })),
+  });
+  const codes = (c: ConsultationState) => deduceConditions(c, DEFAULT_CATALOGS).map((d) => d.code);
+  it("an SGLT2 inhibitor in heart failure is not diabetes", () => {
+    expect(codes(avec({ heart_failure: { present: true } }, [{ atc: "A10BK01", name: "Dapagliflozine" }]))).not.toContain("diabetes_oral");
+    expect(codes(avec({}, [{ atc: "A10BK01", name: "Dapagliflozine" }]))).toContain("diabetes_oral");
+    expect(codes(avec({ heart_failure: { present: true } }, [{ atc: "A10BK01", name: "Dapagliflozine" }, { atc: "A10BA02", name: "Metformine" }]))).toContain("diabetes_oral");
+  });
+  it("an inhaled bronchodilator in COPD is not asthma", () => {
+    expect(codes(avec({ copd: { present: true } }, [{ atc: "R03AK07", name: "Budésonide + formotérol" }]))).not.toContain("asthma");
+    expect(codes(avec({}, [{ atc: "R03AK07", name: "Budésonide + formotérol" }]))).toContain("asthma");
+  });
+  it("levothyroxine with hypothyroidism named adds no generic dysthyroidism", () => {
+    expect(codes(avec({ hypothyroidism: { present: true } }, [{ atc: "H03AA01", name: "Lévothyroxine" }]))).not.toContain("thyroid");
+  });
+});

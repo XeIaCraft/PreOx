@@ -16,7 +16,7 @@ export const EXTRA_CONDITIONS: ConditionItem[] = [
     id: "coronary_stent",
     label: "Stent coronaire",
     system: "cardio",
-    keywords: ["stent actif", "stent nu", "angioplastie coronaire", "PCI", "DES", "BMS"],
+    keywords: ["stent actif", "stent nu", "angioplastie coronaire", "PCI", "DES", "BMS", "stent coronaire", "stent coronarien", "stents coronaires", "stent IVA", "stent CD", "stent Cx", "stent circonflexe", "stent IVP", "stent TC", "stent RCA", "stent LAD", "stent pharmacoactif", "stenting coronaire", "ATL coronaire", "ATL IVA"],
     qualifiers: { recent: "< 3 mois" },
     asa: 3,
     asaIf: { recent: 4 },
