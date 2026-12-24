@@ -143,3 +143,30 @@ describe("déductions tirées des traitements, selon le contexte", () => {
     expect(codes(avec({ hypothyroidism: { present: true } }, [{ atc: "H03AA01", name: "Lévothyroxine" }]))).not.toContain("thyroid");
   });
 });
+
+describe("saisie libre : corpus difficile (posologies, marques anciennes, formulations)", () => {
+  const ids = (t: string) => lire(t).conditions.map((c) => c.id);
+  const noms = (t: string) => lire(t).treatments.map((x) => x.name);
+  it("a brand is a whole word : « Medica » is not « médical »", () => {
+    expect(noms("Antécédents : aucun antécédent médical notable.\nPas de traitement.")).toEqual([]);
+  });
+  it("reads old or foreign brand names still written", () => {
+    expect(noms("Traitement\nDiamicron 30 mg 1-0-0\nOmnic 0,4 mg\nMimpara 30 mg\nOne-Alpha 0,25 µg\nAranesp 40 µg/semaine")).toEqual(["Gliclazide", "Tamsulosine", "Cinacalcet", "Alfacalcidol", "Darbépoétine alfa"]);
+  });
+  it("insulin-requiring type 2 diabetes is one insulin-treated diabetes", () => {
+    expect(ids("ATCD\nDiabète type 2 insulinorequérant")).toEqual(["diabetes_insulin"]);
+  });
+  it("« syndrome anxio-dépressif » : depression and anxiety", () => {
+    expect(ids("Antécédents :\nSyndrome anxio-dépressif").sort()).toEqual(["anxiety", "depression"]);
+  });
+  it("Graves' disease treated, now hypothyroid : a hypothyroidism, and the radioiodine is no treatment", () => {
+    const r = lire("Antécédents :\nMaladie de Basedow traitée par iode radioactif, hypothyroïdie séquellaire\nTraitement :\nEuthyrox 100 µg");
+    expect([r.conditions.map((c) => c.id), r.treatments.map((x) => x.name)]).toEqual([["hypothyroidism"], ["Lévothyroxine"]]);
+  });
+});
+
+describe("saisie libre : diabète non insuliné", () => {
+  it.each(["Diabète de type 2 non insulinorequérant", "DT2 non insulino-traité", "Diabète, pas sous insuline", "Diabète non insulinodépendant"])("%s : diabète sans insuline", (t) => {
+    expect(lire(`Antécédents :\n${t}`).conditions.map((c) => c.id)).toEqual(["diabetes_oral"]);
+  });
+});

@@ -136,7 +136,7 @@ export const DEFAULT_CONDITIONS: ConditionItem[] = [
     id: "diabetes_insulin",
     label: "Diabète insulinotraité",
     system: "endo",
-    keywords: ["DT1", "diabète de type 1", "insuline", "insulinodépendant", "insulinotraité"],
+    keywords: ["DT1", "diabète de type 1", "insuline", "insulinodépendant", "insulinotraité", "insulino-traité", "insulinorequérant", "insulino-requérant", "insulinonécessitant", "sous insuline"],
     qualifiers: { poorlyControlled: "mal contrôlé" },
     asa: 2,
     asaIf: { poorlyControlled: 3 },
@@ -205,7 +205,7 @@ export const DEFAULT_CONDITIONS: ConditionItem[] = [
   c({ id: "mitochondrial", label: "Maladie mitochondriale", system: "neuro", keywords: ["mitochondriale", "MELAS"], asa: 3, attention: { level: "high", text: "Éviter le jeûne prolongé et les solutés lactés ; prudence avec le propofol en perfusion prolongée ; avis spécialisé." } }),
 
   // --- Psychiatrique ------------------------------------------------------------------
-  c({ id: "depression", label: "Dépression", system: "psy", keywords: ["syndrome dépressif"], asa: 2, attention: { level: "info", text: "Traitement poursuivi ; interactions à vérifier (ISRS, IMAO)." } }),
+  c({ id: "depression", label: "Dépression", system: "psy", keywords: ["syndrome dépressif", "état dépressif", "trouble dépressif", "anxio-dépressif", "anxiodépressif"], asa: 2, attention: { level: "info", text: "Traitement poursuivi ; interactions à vérifier (ISRS, IMAO)." } }),
   c({ id: "bipolar", label: "Trouble bipolaire", system: "psy", keywords: ["bipolaire", "psychose maniaco-dépressive"], asa: 2, attention: { level: "info", text: "Lithium : natrémie et fonction rénale." } }),
   c({ id: "psychosis", label: "Schizophrénie / psychose", system: "psy", keywords: ["schizophrénie"], asa: 2, attention: { level: "info", text: "Antipsychotiques poursuivis ; QT." } }),
   c({ id: "anxiety", label: "Anxiété importante", system: "psy", keywords: ["phobie", "angoisse", "anxiété", "trouble anxieux", "syndrome anxieux", "anxiété généralisée", "attaques de panique", "trouble panique"], attention: { level: "info", text: "Prémédication et information à discuter." } }),
