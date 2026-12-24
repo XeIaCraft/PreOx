@@ -13,6 +13,7 @@ import { AllergiesEditor, ConditionsEditor, SubstancesEditor } from "@/component
 import { ExamsPanel } from "@/components/preop/exams-panel";
 import { APFEL_LEGEND, ARISCAT_LEGEND, ASA_LEGEND, CFS_LEGEND, CHA2DS2VASC_LEGEND, DASI_LEGEND, HEMSTOP_LEGEND, NYHA_LEGEND, RCRI_LEGEND, STOP_BANG_LEGEND } from "@/components/preop/legends";
 import { AttentionPanel, InstructionsPanel } from "@/components/preop/attention-panel";
+import { PathwayPanel } from "@/components/preop/pathway-panel";
 import { TimelinePanel } from "@/components/preop/timeline-panel";
 import { consultationTimeline, reminderSuggestions } from "@/lib/preop/timeline";
 import { implausibleValues, valueFindings, type PatientValues } from "@/lib/preop/value-checks";
@@ -56,6 +57,8 @@ import { remainingCount, remainingQuestions } from "@/lib/preop/remaining-questi
 import { missingRules, type RuleGap } from "@/lib/preop/rule-gaps";
 import { consultationRecap, recapText } from "@/lib/preop/recap";
 import { pendingExams } from "@/lib/preop/exams";
+import { clinicalPathway, pathwayExams, pathwayTechniquePatient } from "@/lib/preop/pathway";
+import { techniqueAdvice } from "@/lib/preop/technique";
 import { emptyConsultation, upgradeConsultation, urgencyOf, type ConsultationState } from "@/lib/preop/dossier";
 import { DEFAULT_CATALOGS } from "@/lib/preop/catalog-defaults";
 import { cbipSearchUrl, searchMedications } from "@/lib/preop/medications";
@@ -1208,6 +1211,15 @@ export function ConsultationForm({
               onGo={go}
               onPrint={() => printSections(`Consultation d'anesthésie${initials ? ` — ${initials}` : ""}`, recap, "Récapitulatif PreOx — à reporter sur la feuille officielle.")}
               onPrintPatient={() => printSections("Préparation à votre anesthésie", patientSheet(s, instructions, scores.conditions), "Gardez cette fiche avec vous le jour de l'intervention.")}
+            />
+            <PathwayPanel
+              steps={clinicalPathway({
+                consultation: s,
+                scores,
+                points,
+                exams: pathwayExams(s, scores),
+                technique: s.surgery.name ? techniqueAdvice(surgeryItem, pathwayTechniquePatient(s, scores), protocol) : null,
+              })}
             />
             <TimelinePanel
               items={timeline}
