@@ -178,7 +178,7 @@ function pastTreatment(f: string, segWords: string[], at: number, section: strin
   return pastYear && !sous && !depuis;
 }
 /** A drug class said in a sentence (« sous insuline ») rather than a product. */
-const GENERIC_DRUG_WORDS = new Set(["insuline", "insulines", "heparine", "oxygene", "fer", "calcium", "potassium", "magnesium", "vitamine", "vitamines", "antibiotique", "antibiotiques", "corticoides", "morphine"]);
+const GENERIC_DRUG_WORDS = new Set(["insuline", "insulines", "heparine", "oxygene", "fer", "iode", "calcium", "potassium", "magnesium", "vitamine", "vitamines", "antibiotique", "antibiotiques", "corticoides", "morphine"]);
 
 /** Short keywords (IC, EP, ID…) are too ambiguous in running text unless written in capitals. */
 function keywordAt(segment: string, segWords: string[], keyword: string): number {
@@ -214,6 +214,8 @@ const PROCEDURE_CONDITIONS = new Set([
 /** Same words, another disease: « hypertension artérielle pulmonaire » or « hypertension portale » is not HTA. */
 const NOT_THIS: Record<string, RegExp> = {
   hypertension: /\bhypertension (arterielle )?(pulmonaire|portale|intracranienne|intra cranienne|oculaire|intraoculaire)\b|\bhtap\b|\bhtic\b/,
+  // « diabète non insulinorequérant », « DT2 non insulino-traité », « pas sous insuline » : not insulin-treated
+  diabetes_insulin: /\b(non|pas) (sous )?insulin|\bsans insuline\b/,
 };
 /** « Chimiothérapie récente » is not a chemotherapy finished years ago. */
 function oldTreatment(f: string): boolean {
@@ -566,7 +568,14 @@ export function parseQuickEntry(text: string, catalogs: Cats): QuickEntryResult 
       for (const m of catalogs.medications) {
         const names = [m.name, ...labelTerms(m.name), ...(m.brands ?? [])].filter((n) => fold(n).length >= 4);
         let at = -1;
-        const hit = names.find((n) => (at = phraseAt(segWords, words(n))) >= 0);
+        // A brand is a name, not a stem : « Medica » does not match « médical » (the DCI keeps the prefix match)
+        const brands = new Set(m.brands ?? []);
+        const find = (n: string) => {
+          const ws = words(n), i = phraseAt(segWords, ws);
+          if (i < 0 || !brands.has(n)) return i;
+          return ws.every((w, j) => { const t = segWords[i + j]; return t === w || t === `${w}s` || /^\d+$/.test(t.slice(w.length)); }) ? i : -1;
+        };
+        const hit = names.find((n) => (at = find(n)) >= 0);
         if (!hit) continue;
         // Outside a treatment section, « sous insuline » or « pompe à insuline » names no product.
         if (line.section !== "treatment" && words(hit).length === 1 && GENERIC_DRUG_WORDS.has(fold(hit))) continue;
@@ -683,6 +692,16 @@ export function parseQuickEntry(text: string, catalogs: Cats): QuickEntryResult 
   }
 
   // « Insuffisance rénale terminale en hémodialyse » : not the « terminale, non dialysée » of the IRC.
+  // Insulin-treated type 2 diabetes is « diabète insulinotraité » (one antecedent) ; Graves' disease treated and now
+  // hypothyroid (« Basedow traitée par iode radioactif, hypothyroïdie séquellaire ») is a hypothyroidism
+  const named = (id: string) => result.conditions.find((c) => c.id === id);
+  if (named("diabetes_insulin")) result.conditions = result.conditions.filter((c) => c.id !== "diabetes_oral");
+  // « syndrome anxio-dépressif » : la dépression (mot-clé) et l'anxiété
+  const dep = named("depression");
+  const anx = catalogs.conditions.find((c) => c.id === "anxiety");
+  if (dep && anx && !named("anxiety") && /anxio ?-? ?depress/.test(fold(dep.from))) result.conditions.push({ id: "anxiety", label: anx.label, qualifiers: [], from: dep.from });
+  const hypo = named("hypothyroidism"), hyper = named("hyperthyroidism");
+  if (hypo && hyper && (hyper.from === hypo.from || /traitee? par|iode radioactif|irathérapie|iratherapie|thyroidectomie|sequellaire/.test(fold(hyper.from)))) result.conditions = result.conditions.filter((c) => c !== hyper);
   if (result.conditions.some((c) => c.id === "dialysis")) result.conditions = result.conditions.map((c) => (c.id === "ckd" ? { ...c, qualifiers: c.qualifiers.filter((q) => q !== "severe") } : c));
   // « Diabète insulinotraité » also reads as « diabète »: keep the more specific one.
   if (result.conditions.some((c) => c.id === "diabetes_insulin")) result.conditions = result.conditions.filter((c) => c.id !== "diabetes_oral");
