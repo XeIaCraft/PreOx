@@ -164,6 +164,7 @@ export const EXTRA_SURGERIES = [
   x("Curage inguinal", "A", "intermediate", "low", "low", false, P, { aka: ["lymphadénectomie inguinale"], h: 2, t: G, pos: DORSAL }),
   x("Exérèse de lipome ou de kyste", "A", "minor", "low", "minimal", false, P, { aka: ["lipome", "kyste sébacé", "tumeur sous-cutanée"], h: 0.5, t: SED, pos: "Selon la localisation" }),
   x("Mélanome : reprise d'exérèse", "A", "minor", "low", "minimal", false, P, { aka: ["élargissement", "mélanome"], h: 1, t: G, pos: "Selon la localisation" }),
+  x("Évacuation d'hématome (plaie opératoire, cuisse, paroi)", "A", "minor", "low", "low", false, P, { aka: ["vidange d'hématome", "vidange hématome", "évacuation d'hématome", "drainage d'hématome", "reprise pour hématome", "hématome inguinal"], h: 0.75, t: G, pos: "Selon la localisation" }),
   x("Débridement de plaie ou d'escarre", "A", "minor", "low", "low", false, P, { aka: ["nécrosectomie cutanée", "escarre", "VAC"], h: 0.75, t: G, pos: "Selon la localisation" }),
   x("Fasciite nécrosante", "A", "major", "high", "high", false, P, { aka: ["dermohypodermite nécrosante", "Fournier"], h: 2, t: G, pos: "Selon la localisation" }),
   x("Splénectomie par cœlioscopie", "A", "intermediate", "intermediate", "high", true, UA, { aka: ["PTI"], h: 2, t: G, pos: LATERAL }),

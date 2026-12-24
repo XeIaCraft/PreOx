@@ -214,6 +214,14 @@ const PROCEDURE_CONDITIONS = new Set([
 /** Same words, another disease: « hypertension artérielle pulmonaire » or « hypertension portale » is not HTA. */
 const NOT_THIS: Record<string, RegExp> = {
   hypertension: /\bhypertension (arterielle )?(pulmonaire|portale|intracranienne|intra cranienne|oculaire|intraoculaire)\b|\bhtap\b|\bhtic\b/,
+  // Short words of a report, not a disease: « QT/QTc 400/430 ms », « intervalle QT normal » (QT long only when it is said
+  // long), « PR 160 ms », « intervalle PR normal » (ECG), « O2 2 L/min si SpO2 < 92 % » (oxygen in hospital, not at home),
+  // « frottis COVID négatif », « interprété par » (not an interpreter)
+  long_qt: /^(?!.*(qt long|long qt|qtc? (?:est )?(?:allonge|prolonge|long)|allongement (?:de l.intervalle |du )?qt|brugada|torsade)).*\bqt/,
+  rheumatoid: /\b(ecg|rythme|sinusal|qrs|qtc?|intervalle|espace|bpm|axe|repolarisation|bav|onde)\b|\bpr (?:normal|court|long|allonge|\d)/,
+  home_o2: /^(?!.*(domicile|long cours|chronique|oxygenodependan|oxygeno-dependan|concentrateur|\bold\b|insuffisance respiratoire)).*\bo2\b/,
+  covid_recent: /\b(frottis|test|depistage|pcr|antigenique|vaccin\w*|screening|precautions?|isolement|mesures?)\b[^.]{0,25}covid|covid\w*(?:[ -]?19)?\s*:?\s*(negati|neg\b|non\b|exclu)/,
+  interpreter: /^(?!.*(ne parle pas|ne comprend pas|\b(?:un|une|l|d|avec|via|par un|besoin d un|necessite un|necessite une|sans) interprete\b)).*interpret/,
   // « diabète non insulinorequérant », « DT2 non insulino-traité », « pas sous insuline » : not insulin-treated
   diabetes_insulin: /\b(non|pas) (sous )?insulin|\bsans insuline\b/,
 };
@@ -223,7 +231,25 @@ function oldTreatment(f: string): boolean {
   const years = [...f.matchAll(/\b(19|20)\d{2}\b/g)].map((m) => Number(m[0]));
   return years.length > 0 && Math.max(...years) <= new Date().getFullYear() - 2;
 }
-const RECENT_ONLY = new Set(["chemotherapy"]);
+const RECENT_ONLY = new Set(["chemotherapy", "covid_recent"]);
+/** An infarct written with its year (« STEMI en 2014 », « 2014 : syndrome coronarien aigu ») or as old: a coronary disease, not one < 3 months. */
+function oldEvent(f: string): boolean {
+  if (/\b(recent|il y a (\d|un|une|deux|trois) (sem|jour|mois))/.test(f)) return false;
+  if (/\b(ancien(ne)?|sequellaire|sequelle|il y a \d+ ans|remonte a)\b/.test(f)) return true;
+  const year = new Date().getFullYear();
+  return [...f.matchAll(/\b(19|20)\d{2}\b/g)].some((m) => Number(m[0]) <= year - 1);
+}
+/** Words that may stand between a negation and its object: « pas de signe indirect d'HTP », « absence d'argument pour une ischémie ». */
+const NEGATION_FILLER = new Set(["de", "d", "e", "du", "des", "la", "le", "l", "un", "une", "signe", "signes", "esigne", "indirect", "indirects", "direct", "directs", "argument", "arguments", "objectif", "objectifs", "pour", "element", "elements", "en", "faveur", "notion", "trace", "image", "images", "evocateur", "evocatrice", "evocateurs", "suspect", "suspecte", "notable", "significatif", "significative", "franc", "franche", "typique", "evidence", "lesion", "lesions", "nouvelle", "nouveau"]);
+function negatedBefore(segWords: string[], at: number): boolean {
+  for (let i = at - 1; i >= Math.max(0, at - 6); i--) {
+    if (/^(pas|sans|absence|aucun|aucune|ni|nie|jamais|exclu|exclue)$/.test(segWords[i])) return true;
+    if (!NEGATION_FILLER.has(segWords[i])) return false;
+  }
+  return false;
+}
+/** Said normal after it: « Valve aortique : sans particularité », « intervalle QT normal », « HTP : non retrouvée ». */
+const NORMAL_AFTER = /^(?:\S+ ){0,2}(sans particularite|normale?s?|ras|absente?s?|negati(?:f|ve)s?|non (?:retrouvee?s?|objectivee?s?|connue?s?|visualisee?s?)|ecartee?s?|exclue?s?|dans les normes|physiologiques?)\b/;
 
 /** Damerau-Levenshtein distance, capped (brand names misspelt: « Nexium » for « Nexiam »). */
 function distance(a: string, b: string, cap = 2): number {
@@ -652,7 +678,14 @@ export function parseQuickEntry(text: string, catalogs: Cats): QuickEntryResult 
         if (!hit) continue;
         matched = true;
         if ((plannedSegment && PROCEDURE_CONDITIONS.has(c.id)) || NOT_THIS[c.id]?.test(f) || (RECENT_ONLY.has(c.id) && oldTreatment(f))) continue;
+        // « STEMI en 2014 » : the coronary disease it left, never an infarct < 3 months
+        if (c.id === "recent_mi" && oldEvent(f)) {
+          const cor = catalogs.conditions.find((x) => x.id === "coronary");
+          if (cor && !result.conditions.some((x) => x.id === "coronary")) result.conditions.push({ id: "coronary", label: cor.label, qualifiers: [], from: segment });
+          continue;
+        }
         const before = segWords.slice(Math.max(0, at - 5), at).join(" ");
+        const after = segWords.slice(at + Math.max(1, words(hit).length)).join(" ");
         const family = FAMILY.test(f) && c.id !== "malignant_hyperthermia";
         if (family) {
           if (!result.ignored.includes(segment)) result.ignored.push(segment);
@@ -670,7 +703,7 @@ export function parseQuickEntry(text: string, catalogs: Cats): QuickEntryResult 
           if (opt) details[d.id] = opt.code;
         }
         const entry = { id: c.id, label: c.label, qualifiers, from: segment, ...(Object.keys(details).length ? { details } : {}) };
-        if (NEGATION.test(before + " ") || answeredNo) {
+        if (NEGATION.test(before + " ") || answeredNo || negatedBefore(segWords, at) || NORMAL_AFTER.test(after)) {
           if (!result.negated.some((x) => x.id === c.id) && !result.conditions.some((x) => x.id === c.id)) result.negated.push(entry);
         } else if (!result.conditions.some((x) => x.id === c.id)) {
           result.conditions.push(entry);
