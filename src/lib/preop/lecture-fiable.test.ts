@@ -43,3 +43,17 @@ describe("lecture fiable : ce qui est dit normal, ancien ou technique n'est pas 
     expect(searchSurgeries(DEFAULT_CATALOGS.surgeries, "VIDANGE HEMATOME")[0]?.name).toMatch(/hématome/i);
   });
 });
+
+// Anamnèse d'une consultation (revue des systèmes, textes FICTIFS) : la réponse écrite juste après le symptôme
+describe("lecture fiable : « angor neg », « dyspnée - », « HTA non »", () => {
+  it("la réponse négative après le mot : pas un antécédent", () => {
+    for (const t of ["angor neg", "Angor nég.", "Cardio : angor neg, dyspnée neg, palpitations neg", "angor -", "Angor (-)", "syncope 0", "HTA non", "Dyspnée : nég", "Angor Ø"])
+      expect(ids(t), t).toEqual([]);
+  });
+  it("ce qui n'est pas une négation reste lu", () => {
+    expect(ids("Diabète non insulinodépendant")).toContain("diabetes_oral");
+    expect(ids("HTA non traitée")).toContain("hypertension");
+    expect(ids("Angor d'effort")).toContain("coronary");
+    expect(ids("HTA - diabète de type 2")).toEqual(expect.arrayContaining(["hypertension"]));
+  });
+});

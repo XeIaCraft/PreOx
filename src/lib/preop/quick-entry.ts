@@ -250,6 +250,10 @@ function negatedBefore(segWords: string[], at: number): boolean {
 }
 /** Said normal after it: « Valve aortique : sans particularité », « intervalle QT normal », « HTP : non retrouvée ». */
 const NORMAL_AFTER = /^(?:\S+ ){0,2}(sans particularite|normale?s?|ras|absente?s?|negati(?:f|ve)s?|non (?:retrouvee?s?|objectivee?s?|connue?s?|visualisee?s?)|ecartee?s?|exclue?s?|dans les normes|physiologiques?)\b/;
+// The answer written right after the word, alone: « angor neg », « dyspnée nég. », « syncope 0 », « HTA non »,
+// « palpitations - », « angor (-) » (a review of systems), never « diabète non insulinodépendant » or « HTA non traitée »
+const DENIED_AFTER = /^(?:neg|nul(?:le)?|0|non|absente?|niee?|ras)$/;
+const DENIED_SIGN = /(?:^|\s)(?:\(\s*-\s*\)|-{1,2}|ø|∅)\s*\.?$/i;
 
 /** Damerau-Levenshtein distance, capped (brand names misspelt: « Nexium » for « Nexiam »). */
 function distance(a: string, b: string, cap = 2): number {
@@ -703,7 +707,7 @@ export function parseQuickEntry(text: string, catalogs: Cats): QuickEntryResult 
           if (opt) details[d.id] = opt.code;
         }
         const entry = { id: c.id, label: c.label, qualifiers, from: segment, ...(Object.keys(details).length ? { details } : {}) };
-        if (NEGATION.test(before + " ") || answeredNo || negatedBefore(segWords, at) || NORMAL_AFTER.test(after)) {
+        if (NEGATION.test(before + " ") || answeredNo || negatedBefore(segWords, at) || NORMAL_AFTER.test(after) || DENIED_AFTER.test(after) || (!after && DENIED_SIGN.test(segment))) {
           if (!result.negated.some((x) => x.id === c.id) && !result.conditions.some((x) => x.id === c.id)) result.negated.push(entry);
         } else if (!result.conditions.some((x) => x.id === c.id)) {
           result.conditions.push(entry);
