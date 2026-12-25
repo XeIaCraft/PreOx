@@ -32,6 +32,21 @@ describe("quick entry", () => {
     expect(r.conditions.map((c) => c.id)).toEqual(["heart_failure"]);
     expect(parseQuickEntry("une ic légère", DEFAULT_CATALOGS).conditions).toEqual([]);
   });
+  it("reads a laboratory sheet as tests, not diseases", () => {
+    const ids = (t: string) => parseQuickEntry(t, DEFAULT_CATALOGS).conditions.map((c) => c.id);
+    // « PR » (polyarthrite rhumatoïde) is not the start of « PRÉLÈVEMENT »
+    expect(ids("PRÉLÈVEMENT : Urines")).toEqual([]);
+    expect(ids("ATCD : PR sous méthotrexate")).toEqual(["rheumatoid"]);
+    // An antibody level or a vaccine is not a hepatitis
+    expect(ids("Hépatite B Ac Surface 120 UI/L < 10")).toEqual([]);
+    expect(ids("Vacciné contre l'hépatite B")).toEqual([]);
+    expect(ids("Sérologie hépatite C négative")).toEqual([]);
+    expect(ids("Hépatite B chronique, porteur AgHBs")).toContain("viral_hepatitis");
+    expect(ids("Antécédents : hépatite C traitée par sofosbuvir")).toEqual(["viral_hepatitis"]);
+    // A proteinuria is a result, not a nephrotic syndrome
+    expect(ids("Protéinurie 0,3 g/24 h")).toEqual([]);
+    expect(ids("Syndrome néphrotique sous corticoïdes")).toEqual(["nephrotic"]);
+  });
 });
 
 describe("applying a quick entry", () => {
