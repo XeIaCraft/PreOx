@@ -186,7 +186,8 @@ function keywordAt(segment: string, segWords: string[], keyword: string): number
   if (kw.length === 0) return -1;
   if (kw.join("").length <= 3) {
     if (keyword !== keyword.toUpperCase()) return -1;
-    const m = new RegExp(`(^|[^A-Za-z])${keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z]|$)`).exec(segment);
+    // A letter with an accent is a letter: « PRÉLÈVEMENT » does not start with the abbreviation « PR »
+    const m = new RegExp(`(^|[^A-Za-zÀ-ÖØ-öø-ÿ])${keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-zÀ-ÖØ-öø-ÿ]|$)`).exec(segment);
     // « PR 210 ms », « QRS 120 » : a measurement, not the abbreviation of a disease.
     // (a year is not a measurement: « PAC 2015 », « EP 2012 »)
     const rest = m ? segment.slice(m.index + m[0].length - m[2].length) : "";
@@ -218,6 +219,9 @@ const PROCEDURE_CONDITIONS = new Set([
 /** Same words, another disease: « hypertension artérielle pulmonaire » or « hypertension portale » is not HTA. */
 const NOT_THIS: Record<string, RegExp> = {
   hypertension: /\bhypertension (arterielle )?(pulmonaire|portale|intracranienne|intra cranienne|oculaire|intraoculaire)\b|\bhtap\b|\bhtic\b/,
+  // « Hépatite B Ac Surface 120 UI/L », « vacciné contre l'hépatite B », « sérologie hépatite C négative » : a test or a
+  // vaccine, not the disease (unless an infection is written: chronic, carrier, AgHBs positive, viral load, antiviral drug)
+  viral_hepatitis: /^(?!.*\b(chronique|active|porteu(?:r|se)|portage|cirrhose|ag ?hbs (?:positif|\+)|charge virale|antivira\w*|tenofovir|entecavir|sofosbuvir|guerie?|traitee?)\b).*\b(vaccin\w*|immunis\w*|serologi\w*|dosage|depistage|anticorps|ac|anti ?hb[sc]|ui ?\/ ?m?l|mui|negati\w*|neg)\b/,
   // Short words of a report, not a disease: « QT/QTc 400/430 ms », « intervalle QT normal » (QT long only when it is said
   // long), « PR 160 ms », « intervalle PR normal » (ECG), « O2 2 L/min si SpO2 < 92 % » (oxygen in hospital, not at home),
   // « frottis COVID négatif », « interprété par » (not an interpreter)
