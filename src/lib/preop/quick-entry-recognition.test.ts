@@ -170,3 +170,56 @@ describe("saisie libre : diabète non insuliné", () => {
     expect(lire(`Antécédents :\n${t}`).conditions.map((c) => c.id)).toEqual(["diabetes_oral"]);
   });
 });
+
+describe("saisie libre : ce qui est écrit, pas un raccourci", () => {
+  it("a peripheral stent is not coronary", () => {
+    expect(ids("Antécédents :\nStenting fémoral iliaque gauche\nAngioplastie carotide droite")).toEqual([]);
+    expect(ids("Antécédents :\nStent IVA 2019").sort()).toEqual(["coronary", "coronary_stent"]);
+  });
+  it("« PAC » : a port when it is put in, a bypass otherwise", () => {
+    expect(ids("Antécédents :\nMise en place de PAC")).toEqual(["central_line"]);
+    expect(ids("Antécédents :\nPAC 2015")).toEqual(["cabg"]);
+    expect(ids("Antécédents :\nTriple pontage 2015")).toEqual(["cabg"]);
+  });
+  it("an address or a capital « DES » is no stent", () => {
+    expect(ids("Envoi\nRUE DES ACACIAS 12\n1000 VILLE")).toEqual([]);
+  });
+  it("hyperuricaemia is not gout", () => {
+    expect(ids("Antécédents :\nHyperuricémie")).toEqual([]);
+    expect(ids("Antécédents :\nCrise de goutte 2022")).toEqual(["gout"]);
+  });
+  it("a test, a screening or a suspicion is not a diagnosis", () => {
+    expect(ids("Antécédents :\nTest hypotension orthostatique\nDépistage du SAOS\nSuspicion d'angor")).toEqual([]);
+  });
+  it("« Tabac » alone (a form label left blank) is not a smoker", () => {
+    expect(lire("Mode de vie\nTabac\nAlcool").substances.tobacco).toBeUndefined();
+    expect(lire("Tabac : 20 PA").substances.tobacco).toBe("current");
+    expect(lire("Patient tabagique").substances.tobacco).toBe("current");
+    expect(lire("Tabac\nNon").substances.tobacco).toBe("never");
+  });
+});
+
+describe("saisie libre : la prostate n'est pas un adénome", () => {
+  it("a prostate cancer or its surgery is no benign hypertrophy", () => {
+    expect(ids("Antécédents :\nAdénocarcinome de la prostate 2018\nProstatectomie radicale")).not.toContain("urinary_retention");
+    expect(ids("Antécédents :\nHypertrophie de la prostate")).toEqual(["urinary_retention"]);
+    expect(ids("Antécédents :\nHBP")).toEqual(["urinary_retention"]);
+    expect(ids("Antécédents :\nHypertrophie bénigne de prostate")).toEqual(["urinary_retention"]);
+  });
+});
+
+describe("tabac : la réponse du formulaire, telle qu'écrite", () => {
+  it.each([
+    ["Mode de vie\nFumeur\nNon\nAlcool\nNon", "never"],
+    ["Fumeur : Non", "never"],
+    ["Fumeur -", "never"],
+    ["Mode de vie :\npas de Témoin de Jéhovah\npas de Fumeur", "never"],
+    ["Fumeur\nOui", "current"],
+    ["Fumeur : oui 20 PA", "current"],
+    ["Patient fumeur", "current"],
+    ["fume 10 cigarettes/j", "current"],
+    ["Ancien fumeur", "former"],
+    ["Fumeur\nAlcool\nNon", undefined],
+    ["Tabac", undefined],
+  ])("%j", (t, attendu) => { expect(lire(t).substances.tobacco).toBe(attendu); });
+});
