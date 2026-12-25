@@ -188,7 +188,9 @@ function keywordAt(segment: string, segWords: string[], keyword: string): number
     if (keyword !== keyword.toUpperCase()) return -1;
     const m = new RegExp(`(^|[^A-Za-z])${keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^A-Za-z]|$)`).exec(segment);
     // « PR 210 ms », « QRS 120 » : a measurement, not the abbreviation of a disease.
-    if (m && /^\s*[:=]?\s*\d/.test(segment.slice(m.index + m[0].length - m[2].length))) return -1;
+    // (a year is not a measurement: « PAC 2015 », « EP 2012 »)
+    const rest = m ? segment.slice(m.index + m[0].length - m[2].length) : "";
+    if (m && /^\s*[:=]?\s*\d/.test(rest) && !/^\s*(?:en\s+)?(?:19|20)\d{2}(?!\s*(?:ms|mg|mm|ml|g|%|\/))\b/.test(rest)) return -1;
     return m ? words(segment.slice(0, m.index + m[1].length)).length : -1;
   }
   return phraseAt(segWords, kw);
@@ -203,6 +205,8 @@ const QUALIFIER_WORDS: [Qualifier, RegExp][] = [
 /** « pas de », « absence de », « sans », « nie », « ni » just before the keyword, in the same clause. */
 const NEGATION = /\b(pas d[e']?|pas de notion d[e']?|absence d[e']?|sans|ni|nie|aucun(e)?|negatif|exclu(e)?|jamais eu d[e']?)\s*$/;
 /** A question answered after it: « Schizophrénie ? non », « Diabète : non », « Asthme : nég. ». */
+/** Looked for, not found to be: « test d'hypotension orthostatique », « dépistage du SAOS », « suspicion d'angor ». */
+const SOUGHT_BEFORE = /(?:^| )(?:test|tests|depistage|recherche|suspicion|suspecte|exclure|eliminer|screening)(?: (?:de|d|du|des|la|le|l|une|un|d une|d un))*$/;
 const NEGATED_ANSWER = /(?:\?|:)\s*(?:non|neg(?:atif|ative)?|0|absent(?:e)?)\s*\.?$/;
 /** Not done yet: « TAVI prévue », « greffe rénale en attente », « pacemaker à discuter ». */
 const PLANNED_SEGMENT = /\b(prevue?s?|programmee?s?|en attente|a prevoir|envisagee?s?|a discuter|a programmer|proposee?s?|candidate? a|en vue d|bilan pre ?greffe|sur liste)\b/;
@@ -224,6 +228,11 @@ const NOT_THIS: Record<string, RegExp> = {
   interpreter: /^(?!.*(ne parle pas|ne comprend pas|\b(?:un|une|l|d|avec|via|par un|besoin d un|necessite un|necessite une|sans) interprete\b)).*interpret/,
   // « diabète non insulinorequérant », « DT2 non insulino-traité », « pas sous insuline » : not insulin-treated
   diabetes_insulin: /\b(non|pas) (sous )?insulin|\bsans insuline\b/,
+  // A stent or an angioplasty of a leg, the neck or a kidney is not coronary (unless the coronary is named as well)
+  coronary: /^(?!.*(corona|\biva\b|\bcd\b|circonflexe|\binterventriculaire|\bmarginale|\bdiagonale|\btronc commun|infarctus|\bidm\b|angor|\bsca\b)).*\b(stent\w*|angioplast\w*|endoprothese)\b.*\b(femora\w*|ili?aque\w*|illiaque\w*|carotid\w*|renal\w*|poplit\w*|peripheri\w*|jambi\w*|tibia\w*|sous[- ]?clavi\w*|vertebra\w*|biliaire\w*|ureter\w*|colique\w*|oesophag\w*|trache\w*|bronch\w*|aorte abdominale|membres? inferieurs?)/,
+  coronary_stent: /^(?!.*(corona|\biva\b|\bcd\b|circonflexe|\binterventriculaire|\bmarginale|\bdiagonale|\btronc commun)).*\b(femora\w*|ili?aque\w*|illiaque\w*|carotid\w*|renal\w*|poplit\w*|peripheri\w*|jambi\w*|tibia\w*|sous[- ]?clavi\w*|vertebra\w*|biliaire\w*|ureter\w*|colique\w*|oesophag\w*|trache\w*|bronch\w*|aorte abdominale|membres? inferieurs?)/,
+  // « Mise en place de PAC », « PAC de chimiothérapie » : a port (chambre implantable), not a bypass
+  cabg: /\b(mise en place|pose|placement|retrait|ablation|ablation|explantation|changement|infection|thrombose)( d un| du| de| d)? pac\b|\bpac\b.{0,40}(chimio|chambre|port|veine|veineu|jugulaire|sous[- ]clavi|picc|cathet|oncolog)|(chimio|chambre|oncolog).{0,40}\bpac\b/,
 };
 /** « Chimiothérapie récente » is not a chemotherapy finished years ago. */
 function oldTreatment(f: string): boolean {
@@ -491,8 +500,12 @@ export function parseQuickEntry(text: string, catalogs: Cats): QuickEntryResult 
 
   let tobacco: TobaccoStatus | undefined;
   if (/(ancien(ne)?|ex)[- ]?(fumeu|tabagi)|sevre(e)? du tabac|tabac sevre|arret du tabac|a arrete de fumer|tabagisme (sevre|ancien)/.test(all)) tobacco = "former";
-  else if (/non[- ]?fumeu|ne fume pas|jamais fume|pas de tabac|tabac\s*:?\s*(0|non|neant)/.test(all)) tobacco = "never";
-  else if (/\bfumeu|\btabac\b|\bfume\b|\bcigarette|tabagisme (actif|actuel)/.test(all)) tobacco = "current";
+  // A form's answer (« Fumeur : Non », « Fumeur » then « Non » on the next line) is read as written
+  else if (/non[- ]?fumeu|ne fume pas|jamais fume|pas de (tabac|tabagisme|fumeu)|(tabac|tabagisme|fumeu(r|se))\s*:?\s*(0|non|neant|-)(?![a-z0-9])/.test(all)) tobacco = "never";
+  // The word alone (« Tabac » : a form's label left unanswered) says nothing: smoking is said, or answered yes or with a quantity
+  // A bare « Fumeur » label line is not an answer either
+  else if (/\b(tabac|tabagisme|fumeu(r|se))\s*:?\s*(oui|actif|actuel|\+|\d)/.test(all) ||
+    /\bfumeu|\bfume\b|\bcigarettes?\b|\btabagique\b|tabagisme (actif|actuel)/.test(all.replace(/^[ \t]*fumeu(r|se)[ \t]*:?[ \t]*$/gm, ""))) tobacco = "current";
   if (tobacco) result.substances.tobacco = tobacco;
   const pa = all.match(/(\d+(?:[.,]\d+)?)\s*(?:u?pa\b|p\.?a\.?(?=\s|$|[,;)])|paquets?[- ]?ann)/);
   if (pa) result.substances.packYears = num(pa[1]);
@@ -689,6 +702,7 @@ export function parseQuickEntry(text: string, catalogs: Cats): QuickEntryResult 
           continue;
         }
         const before = segWords.slice(Math.max(0, at - 5), at).join(" ");
+        if (SOUGHT_BEFORE.test(before)) { if (!result.ignored.includes(segment)) result.ignored.push(segment); continue; }
         const after = segWords.slice(at + Math.max(1, words(hit).length)).join(" ");
         const family = FAMILY.test(f) && c.id !== "malignant_hyperthermia";
         if (family) {

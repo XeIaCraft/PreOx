@@ -27,7 +27,7 @@ export const DEFAULT_CONDITIONS: ConditionItem[] = [
       severe: { level: "high", text: "Ischémie active : avis cardiologique avant toute chirurgie non urgente." },
     },
   }),
-  c({ id: "cabg", label: "Pontage coronarien", system: "cardio", keywords: ["PAC", "pontages", "pontage aorto-coronarien", "pontages aorto-coronariens"], asa: 3 }),
+  c({ id: "cabg", label: "Pontage coronarien", system: "cardio", keywords: ["PAC", "pontage aorto-coronarien", "pontages aorto-coronariens", "pontage coronarien", "pontages coronariens", "triple pontage", "double pontage", "quadruple pontage", "pontage mammaire"], asa: 3 }),
   c({
     id: "heart_failure",
     label: "Insuffisance cardiaque",

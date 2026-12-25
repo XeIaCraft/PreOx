@@ -16,7 +16,7 @@ export const EXTRA_CONDITIONS: ConditionItem[] = [
     id: "coronary_stent",
     label: "Stent coronaire",
     system: "cardio",
-    keywords: ["stent actif", "stent nu", "angioplastie coronaire", "PCI", "DES", "BMS", "stent coronaire", "stent coronarien", "stents coronaires", "stent IVA", "stent CD", "stent Cx", "stent circonflexe", "stent IVP", "stent TC", "stent RCA", "stent LAD", "stent pharmacoactif", "stenting coronaire", "ATL coronaire", "ATL IVA"],
+    keywords: ["stent actif", "stent nu", "angioplastie coronaire", "stent coronaire", "stent coronarien", "stents coronaires", "stent IVA", "stent CD", "stent Cx", "stent circonflexe", "stent IVP", "stent TC", "stent RCA", "stent LAD", "stent pharmacoactif", "stenting coronaire", "ATL coronaire", "ATL IVA"],
     qualifiers: { recent: "< 3 mois" },
     asa: 3,
     asaIf: { recent: 4 },
@@ -52,13 +52,13 @@ export const EXTRA_CONDITIONS: ConditionItem[] = [
   c({ id: "goitre", label: "Goitre compressif", system: "endo", keywords: ["goitre plongeant", "compression trachéale"], asa: 2, attention: { level: "high", text: "Voies aériennes : déviation ou compression trachéale (imagerie) ; intubation difficile possible.", material: ["Vidéolaryngoscope", "Sondes de petit calibre"] } }),
   c({ id: "hyperaldosteronism", label: "Hyperaldostéronisme", system: "endo", keywords: ["Conn", "aldostérone"], asa: 2, attention: { level: "medium", text: "Hypokaliémie et HTA à corriger avant." } }),
   c({ id: "metabolic_syndrome", label: "Syndrome métabolique", system: "endo", keywords: ["obésité abdominale", "insulinorésistance"], attention: { level: "info", text: "Facteur de risque cardiovasculaire mineur (tableau du manuel) ; SAOS à rechercher." } }),
-  c({ id: "gout", label: "Goutte", system: "endo", keywords: ["hyperuricémie"], attention: { level: "info", text: "Crise possible en postopératoire ; fonction rénale." } }),
+  c({ id: "gout", label: "Goutte", system: "endo", keywords: ["crise de goutte", "arthrite goutteuse", "tophus"], attention: { level: "info", text: "Crise possible en postopératoire ; fonction rénale." } }),
   c({ id: "hyponatremia", label: "Hyponatrémie chronique", system: "endo", keywords: ["SIADH"], attention: { level: "medium", text: "Diminue la CAM des halogénés (tableau 4.2 du manuel) ; correction lente, pas pendant l'intervention." } }),
 
   // --- Rénal --------------------------------------------------------------------------------------
   c({ id: "nephrotic", label: "Syndrome néphrotique", system: "renal", keywords: ["protéinurie", "hypoalbuminémie"], asa: 3, attention: { level: "medium", text: "Albumine basse : la fraction libre des médicaments acides fortement liés augmente (manuel, chap. 5) — réduire et titrer ; risque thrombotique." } }),
   c({ id: "polycystic_kidney", label: "Polykystose rénale", system: "renal", keywords: ["PKD", "polykystose"], asa: 2, attention: { level: "info", text: "Fonction rénale ; anévrismes intracrâniens associés possibles." } }),
-  c({ id: "urinary_retention", label: "Rétention urinaire / adénome prostatique", system: "renal", keywords: ["HBP", "prostate", "globe vésical"], attention: { level: "info", text: "Risque de rétention après rachianesthésie ou morphiniques : surveillance du globe." } }),
+  c({ id: "urinary_retention", label: "Rétention urinaire / adénome prostatique", system: "renal", keywords: ["HBP", "hypertrophie de la prostate", "hypertrophie prostatique", "adénome prostatique", "adénome de prostate", "adénome de la prostate", "hyperplasie bénigne de la prostate", "hyperplasie bénigne de prostate", "hypertrophie bénigne de la prostate", "hypertrophie bénigne de prostate", "hypertrophie bénigne prostatique", "hyperplasie bénigne prostatique", "rétention urinaire", "globe vésical"], attention: { level: "info", text: "Risque de rétention après rachianesthésie ou morphiniques : surveillance du globe." } }),
 
   // --- Digestif et foie ------------------------------------------------------------------------------
   c({ id: "chronic_liver", label: "Hépatopathie chronique (non cirrhotique)", system: "digest", keywords: ["stéatose", "NASH", "hépatite B chronique", "hépatite C chronique"], asa: 2, attention: { level: "info", text: "Bilan hépatique, hémostase ; titrer les médicaments à métabolisme hépatique." } }),
@@ -95,7 +95,7 @@ export const EXTRA_CONDITIONS: ConditionItem[] = [
   c({ id: "itp", label: "Thrombopénie immunologique", system: "hemato", keywords: ["PTI", "purpura thrombopénique"], asa: 2, attention: { level: "medium", text: "Seuil plaquettaire selon le geste ; préparation (corticoïdes, immunoglobulines) avec l'hématologue." } }),
   c({ id: "hemochromatosis", label: "Hémochromatose", system: "hemato", keywords: ["surcharge en fer"], attention: { level: "info", text: "Atteintes hépatique, cardiaque et endocrinienne possibles." } }),
   c({ id: "leukemia_lymphoma", label: "Hémopathie maligne", system: "hemato", keywords: ["leucémie", "lymphome", "myélome"], asa: 3, attention: { level: "medium", text: "Cytopénies, chimiothérapie récente (cardiotoxicité), masse médiastinale à rechercher." } }),
-  c({ id: "central_line", label: "Porteur de voie veineuse centrale / chambre implantable", system: "hemato", keywords: ["chambre implantable", "PICC", "port-a-cath"], attention: { level: "info", text: "Voie utilisable : asepsie stricte, pas de purge d'air." } }),
+  c({ id: "central_line", label: "Porteur de voie veineuse centrale / chambre implantable", system: "hemato", keywords: ["chambre implantable", "PICC", "port-a-cath", "port-à-cath", "mise en place de PAC", "pose de PAC", "pose d'un PAC", "PAC de chimiothérapie"], attention: { level: "info", text: "Voie utilisable : asepsie stricte, pas de purge d'air." } }),
 
   // --- Autres --------------------------------------------------------------------------------------------
   c({ id: "mastocytosis", label: "Mastocytose", system: "other", keywords: ["mastocytose", "mastocytes"], asa: 2, attention: { level: "high", text: "Dégranulation (hypotension, bronchospasme) : prémédication antihistaminique, éviter les histaminolibérateurs (atracurium, morphine, vancomycine rapide)." } }),
