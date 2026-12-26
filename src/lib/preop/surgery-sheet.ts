@@ -20,6 +20,7 @@ import {
   type ExamStrength,
 } from "./exams";
 import { fold, type SurgeryItem } from "./catalog";
+import { lowBloodLoss } from "./surgeries";
 
 export interface SheetCondition {
   /** « Tous » when the exam is asked for every patient of this procedure. */
@@ -155,7 +156,7 @@ export function surgerySheet(s: SurgeryItem): SurgerySheet {
   }
 
   // --- Bleeding ------------------------------------------------------------------------------
-  if (s.bleedingRisk === "high") {
+  if (s.bleedingRisk === "high" && !lowBloodLoss(s.name)) {
     add("group", "recommended", `${ALL} (intervention potentiellement hémorragique)`, MANUAL_2020);
     add("fbc", "recommended", `${ALL} (risque hémorragique important)`, ESAIC_2018);
     add("iron", "consider", "Chirurgie programmée : carence martiale à traiter avant", MUNOZ_2017);

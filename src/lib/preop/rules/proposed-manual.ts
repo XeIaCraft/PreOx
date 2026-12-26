@@ -972,7 +972,7 @@ const SPECIALITIES: Proposed[] = [
     title: "AVC récent : chirurgie programmée différée",
     statement: "Il est conseillé d'éviter toute autre chirurgie élective au cours des 3 à 6 mois qui suivent un AVC.",
     conditions: [history("stroke", "AVC / AIT"), { kind: "surgery", attribute: "urgency", in: ["elective"] }],
-    action: { type: "requirement", text: "AVC ou AIT de moins de 3 à 6 mois : différer la chirurgie programmée ; sinon, maintenir la pression de perfusion (autorégulation altérée).", blocking: false, target: "both" },
+    action: { type: "requirement", text: "AVC ou AIT : dater l'événement ; s'il date de moins de 3 à 6 mois, différer la chirurgie programmée ; dans tous les cas, maintenir la pression de perfusion (autorégulation altérée).", blocking: false, target: "both" },
     quote: "Il est conseillé d'éviter tout autre chirurgie élective au cours des 3–6 mois après un AVC.",
     question: "How long should elective non-cardiac surgery be delayed after an ischaemic stroke or TIA according to current guidelines (ESC 2022, ESAIC, SNACC)?",
     chapterTitle: CH29,

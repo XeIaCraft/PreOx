@@ -78,6 +78,13 @@ const s = (
   aka?: string[]
 ): CatalogSurgery => ({ id: slug(name), name, category, grade, cardiacRisk, bleedingRisk, rcriHighRisk, incision, position, aka });
 
+/** Risque hémorragique élevé par la localisation (canal rachidien, œil) plutôt que par les pertes : pas de sang à prévoir
+ * d'office, pas de bilan martial pour pertes, pas de cathéter artériel pour l'hémorragie (microdiscectomie, vertébroplastie). */
+const FAIBLES_PERTES = /discectomie|hernie discale|vertebroplastie|cyphoplastie|kyphoplastie|infiltration|neurostimul|cataracte|vitrectomie|trabeculectomie/;
+export function lowBloodLoss(name: string | undefined): boolean {
+  return FAIBLES_PERTES.test(String(name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
+}
+
 function slug(t: string): string {
   return t
     .normalize("NFD")

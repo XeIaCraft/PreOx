@@ -16,7 +16,7 @@ import type { ConsultationState } from "./dossier";
 import type { PatientTreatment } from "./rules/types";
 import { treatmentMatches } from "./medications";
 import { fold } from "./catalog";
-import type { SurgeryGrade } from "./surgeries";
+import { lowBloodLoss, type SurgeryGrade } from "./surgeries";
 
 export type ExamCode =
   | "fbc"
@@ -540,7 +540,7 @@ export function recommendExams({ consultation: c, asa, mets, surgeryProfile, sto
     const profile = SURGERY_EXAM_PROFILES[surgeryProfile];
     for (const item of profile?.items ?? []) add(item.code, item.strength, `${profile.label} — ${item.text}`, item.source);
   }
-  if (c.surgery.bleedingRisk === "high") {
+  if (c.surgery.bleedingRisk === "high" && !lowBloodLoss(c.surgery.name)) {
     add("group", "recommended", "intervention potentiellement hémorragique", MANUAL_2020);
     add("fbc", "recommended", "risque hémorragique important", ESAIC_2018);
     if (!c.surgery.emergency) add("iron", "consider", "perte sanguine attendue importante : carence martiale à traiter avant", MUNOZ_2017);
