@@ -14,6 +14,7 @@ import { computeDose, type ProtocolDrug } from "./protocols";
 import { RISK_LIBRARY } from "./plan-catalog";
 import { ORGAN_SOURCE, organAdjustments } from "./organ-dosing";
 import { DEFAULT_CATALOGS } from "./catalog-defaults";
+import { lowBloodLoss } from "./surgeries";
 import { classesOf, fold, medicationOf, type AllergenItem, type AttentionSpec } from "./catalog";
 import type { ConsultationScores } from "./consultation-scores";
 import { ecgSummary, examSummary, urgencyOf, type AllergyEntry, type ConsultationState } from "./dossier";
@@ -239,7 +240,7 @@ export function attentionPoints(c: ConsultationState, scores: ConsultationScores
       source: "ESC 2022, chirurgie non cardiaque",
     });
   if (c.surgery.bleedingRisk === "high")
-    add({ id: "bleeding", level: "medium", title: "Chirurgie à risque hémorragique élevé", detail: "Groupe sanguin et recherche d'agglutinines irrégulières selon la procédure du service ; épargne sanguine.", why: `Intervention${c.surgery.name ? ` « ${c.surgery.name} »` : ""} classée à risque hémorragique élevé (étape Intervention)`, source: "EHRA 2021 (classes de risque hémorragique)", material: ["Groupe / RAI valides", "Accès veineux de bon calibre"] });
+    add({ id: "bleeding", level: "medium", title: "Chirurgie à risque hémorragique élevé", detail: lowBloodLoss(c.surgery.name) ? "Risque lié à la localisation (canal rachidien, œil), pertes faibles : antithrombotiques gérés selon les règles ; pas de sang à prévoir d'office." : "Groupe sanguin et recherche d'agglutinines irrégulières selon la procédure du service ; épargne sanguine.", why: `Intervention${c.surgery.name ? ` « ${c.surgery.name} »` : ""} classée à risque hémorragique élevé (étape Intervention)`, source: "EHRA 2021 (classes de risque hémorragique)", material: ["Groupe / RAI valides", "Accès veineux de bon calibre"] });
   if (r.hemstop.value > 0 && !has(cond, "bleeding_disorder")) add({ id: "hemstop", level: "medium", title: "Questionnaire hémorragique positif", detail: "Bilan d'hémostase ciblé ; avis hématologique selon les réponses.", why: `HEMSTOP : ${r.hemstop.label.toLowerCase()}`, source: "Bonhomme, Eur J Anaesthesiol 2016" });
   if ((c.frailty ?? 0) >= 5 || (p.age ?? 0) >= 75)
     add({
@@ -344,14 +345,14 @@ export function attentionPoints(c: ConsultationState, scores: ConsultationScores
   const asaClass = scores.asa ?? 0;
   // Major and bleeding surgery : an arterial line when the patient (ASA ≥ 3) or the surgery (high cardiac risk) asks for
   // it — not for a knee or hip replacement in a fit patient
-  const bleedingMajor = c.surgery.bleedingRisk === "high" && c.surgery.kce === "major" && (asaClass >= 3 || c.surgery.cardiacRisk === "high");
+  const bleedingMajor = c.surgery.bleedingRisk === "high" && !lowBloodLoss(c.surgery.name) && c.surgery.kce === "major" && (asaClass >= 3 || c.surgery.cardiacRisk === "high");
   const invasive =
     bleedingMajor ||
     asaClass >= 4 ||
     has(cond, "pulmonary_hypertension") === true ||
     cond.aortic_stenosis?.severe === true ||
     cond.heart_failure?.severe === true ||
-    /cardiaque|CEC|aorte|aortique|hépatectomie|pancréat|transplant|craniotomie|œsophagectomie/i.test(c.surgery.name) ||
+    /cardiaque|\bCEC\b|aorte|aortique|hépatectomie|pancréat|transplant|craniotomie|œsophagectomie/i.test(c.surgery.name) ||
     // Cervical cord decompression : the mean pressure keeps the cord perfused (beat-to-beat, prone)
     /(laminectomie|décompression|arthrodèse|corporectomie|laminoplastie).*cervical|cervical.*(laminectomie|décompression|arthrodèse|corporectomie)|myélopathie/i.test(c.surgery.name);
   if (invasive)
@@ -372,7 +373,7 @@ export function attentionPoints(c: ConsultationState, scores: ConsultationScores
       source: `${MANUAL}, chap. 2 (indications de la pression artérielle invasive)`,
       material: ["Cathéter artériel et tête de pression"],
     });
-  if (/cardiaque|CEC|transplant|hépatectomie majeure|fosse postérieure|œsophagectomie|aortique ouverte|anévrisme aortique rompu/i.test(c.surgery.name) || surgeryId === "chirurgie-cardiaque-sous-cec")
+  if (/cardiaque|\bCEC\b|transplant|hépatectomie majeure|fosse postérieure|œsophagectomie|aortique ouverte|anévrisme aortique rompu/i.test(c.surgery.name) || surgeryId === "chirurgie-cardiaque-sous-cec")
     add({
       id: "central-line",
       level: "info",
@@ -1246,7 +1247,7 @@ export function attentionPoints(c: ConsultationState, scores: ConsultationScores
       }
     }
     if (has(cond, "diabetes_insulin"))
-      add({ id: "diabetes-plan", level: "info", title: "Diabète insulinotraité : le jour de l'intervention", detail: `Premier du programme ; moitié de la dose d'insuline basale, glycémie capillaire le matin puis au bloc ; objectif < 10 mmol/l (180 mg/dl) sans hypoglycémie ; insuline IV (ex. glucose 10 % 500 ml + KCl 10 mmol + 15 UI d'insuline rapide en 6 h) si chirurgie modérée ou majeure. Gastroparésie : métoclopramide ou érythromycine 200 mg IV, séquence rapide ; rechercher une dysautonomie (hypotension à l'induction).${p.hba1c !== undefined ? ` Cible glycémique selon l'HbA1c (chap. 49) : ${p.hba1c < 7 ? "4,4–7,8 mmol/l (80–140 mg/dl)" : "6,1–8,9 mmol/l (110–160 mg/dl)"} ; éviter > 10 mmol/l et l'hypoglycémie.` : ""}`, why: `Diabète insulinotraité${p.hba1c !== undefined ? ` ; HbA1c ${n(p.hba1c)} %` : ""}`, source: `${CH(34, "diabète, implications anesthésiques")} ; chap. 49 (contrôle glycémique)` });
+      add({ id: "diabetes-plan", level: "info", title: "Diabète insulinotraité : le jour de l'intervention", detail: `Premier du programme ; insuline basale (glargine, détémir, dégludec) à 75–80 % de la dose la veille au soir, NPH à la moitié ; glycémie capillaire le matin puis au bloc ; objectif < 10 mmol/l (180 mg/dl) sans hypoglycémie ; insuline IV (ex. glucose 10 % 500 ml + KCl 10 mmol + 15 UI d'insuline rapide en 6 h) si chirurgie modérée ou majeure. Gastroparésie : métoclopramide ou érythromycine 200 mg IV, séquence rapide ; rechercher une dysautonomie (hypotension à l'induction).${p.hba1c !== undefined ? ` Cible glycémique selon l'HbA1c (chap. 49) : ${p.hba1c < 7 ? "4,4–7,8 mmol/l (80–140 mg/dl)" : "6,1–8,9 mmol/l (110–160 mg/dl)"} ; éviter > 10 mmol/l et l'hypoglycémie.` : ""}`, why: `Diabète insulinotraité${p.hba1c !== undefined ? ` ; HbA1c ${n(p.hba1c)} %` : ""}`, source: `${CH(34, "diabète, implications anesthésiques")} ; chap. 49 (contrôle glycémique)` });
 
     // Blood (chap. 35).
     if (plan && c.surgery.bleedingRisk === "high" && p.weightKg)
@@ -1757,7 +1758,7 @@ export function attentionPoints(c: ConsultationState, scores: ConsultationScores
       });
 
     // Blood: to plan, not to order from here.
-    if (c.surgery.bleedingRisk === "high")
+    if (c.surgery.bleedingRisk === "high" && !lowBloodLoss(c.surgery.name))
       add({
         id: "blood-plan",
         level: "info",
